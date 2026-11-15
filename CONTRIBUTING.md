@@ -54,6 +54,36 @@ it, have reviewed it and have tested it.
 - Keep pull requests focused: one logical change per pull request.
 - Fill in the pull request template.
 - Update the docs your change makes outdated (`README.md`, `design.md`, examples).
+- Add user-visible changes to the "Unreleased" section of [CHANGELOG.md](CHANGELOG.md).
+
+## Releasing
+
+Maintainers only. Versions are [SemVer](https://semver.org/) git tags `vX.Y.Z`; the package is pushed to
+`ghcr.io/teeverr/function-preserve-resources:vX.Y.Z`.
+
+| Branch        | Purpose                                                    |
+|---------------|------------------------------------------------------------|
+| `master`      | Development; pull requests target it                       |
+| `release-X.Y` | Cut from `master` for each minor release; only fixes land  |
+
+Every push to `master` or `release-*` also pushes a development package `v0.0.0-<date>-<sha>`.
+
+### Minor release (`vX.Y.0`)
+
+1. Pull request to `master`: in `CHANGELOG.md`, rename "Unreleased" to `vX.Y.0 - YYYY-MM-DD` and start a new empty
+   "Unreleased" section.
+2. Cut the branch: `git switch -c release-X.Y origin/master && git push origin release-X.Y`.
+3. Run the **Tag** workflow (Actions → Tag, branch `release-X.Y`, version `vX.Y.0`). It creates the tag and starts CI
+   on it, which pushes the package as `vX.Y.0`.
+4. Create the GitHub release with the changelog section as notes:
+   `gh release create vX.Y.0 --verify-tag --title vX.Y.0 --notes-file <section.md>`.
+
+### Patch release (`vX.Y.Z`)
+
+1. Merge the fix to `master` first.
+2. Cherry-pick it onto `release-X.Y` in a pull request (`git cherry-pick -x -s <sha>`), including its changelog entry
+   under `vX.Y.Z - YYYY-MM-DD`. Add the same section to `CHANGELOG.md` on `master`.
+3. Run the **Tag** workflow on `release-X.Y` with version `vX.Y.Z`, then create the GitHub release as above.
 
 ## Reporting security issues
 

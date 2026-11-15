@@ -1,0 +1,45 @@
+name: Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (e.g. v0.1.0)
+        required: true
+      message:
+        description: Tag message
+        required: true
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Validate Version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::version must look like vX.Y.Z, got '${VERSION}'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Create Tag
+        uses: negz/create-tag@v1
+        with:
+          version: ${{ inputs.version }}
+          message: ${{ inputs.message }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # A tag pushed with GITHUB_TOKEN does not trigger other workflows, so the
+      # tag's push event never starts CI. workflow_dispatch is the exception.
+      - name: Build and Push the Package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: gh workflow run ci.yml --repo "${GITHUB_REPOSITORY}" --ref "${VERSION}"

@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches:
-      - main
+      - master
       - release-*
+    tags:
+      - v*
   pull_request: {}
   workflow_dispatch:
     inputs:
@@ -24,8 +26,9 @@ env:
   # The package to push, without a version tag.
   XPKG: ghcr.io/${{ github.repository }}
 
-  # The package version to push. Defaults to 0.0.0-<date>-<sha>.
-  XPKG_VERSION: ${{ inputs.version }}
+  # The package version to push: the dispatch input, else the tag being built,
+  # else v0.0.0-<date>-<sha> (set in the push job).
+  XPKG_VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
   lint:
