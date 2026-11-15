@@ -1,0 +1,22 @@
+---
+# Use this functions.yaml when running the function directly instead of in a
+# container:
+#
+#   make run        # go run . --insecure --debug --address=:9443
+#   make render
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-preserve-resources
+  annotations:
+    render.crossplane.io/runtime: Development
+    render.crossplane.io/runtime-development-target: localhost:9443
+spec:
+  package: ghcr.io/teeverr/function-preserve-resources:v0.0.0
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-go-templating
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/function-go-templating:v0.12.5

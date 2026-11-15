@@ -1,0 +1,40 @@
+# Observed composed resources, i.e. what Crossplane has already created on a
+# previous reconcile. Passed to `crossplane render --observed-resources`.
+#
+# The "policy" resource below is the point of the whole example: the template
+# is not rendering it this time (spec.dependenciesReady is false), but it
+# exists. Without this function it would be deleted; with it, it is copied back
+# into the desired state.
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: Bucket
+metadata:
+  name: example-xr-bucket
+  annotations:
+    crossplane.io/composition-resource-name: bucket
+    crossplane.io/external-name: example-xr-bucket-abc123
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  atProvider:
+    arn: arn:aws:s3:::example-xr-bucket-abc123
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: BucketPolicy
+metadata:
+  name: example-xr-policy
+  annotations:
+    crossplane.io/composition-resource-name: policy
+    crossplane.io/external-name: example-xr-policy-def456
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available

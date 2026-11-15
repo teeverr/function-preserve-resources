@@ -1,0 +1,126 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: preserveresources.preserveresources.fn.crossplane.io
+spec:
+  group: preserveresources.fn.crossplane.io
+  names:
+    categories:
+    - crossplane
+    kind: PreserveResources
+    listKind: PreserveResourcesList
+    plural: preserveresources
+    singular: preserveresources
+  scope: Namespaced
+  versions:
+  - name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          PreserveResources tells this Function which observed composed resources to
+          copy back into the desired state.
+
+          The Function is intended to run as the last step of a Composition pipeline,
+          immediately before function-auto-ready. Earlier steps frequently render a
+          resource only once its dependencies are ready; without this Function those
+          resources would disappear from the desired state on subsequent reconciles and
+          Crossplane would delete them.
+
+          Crossplane never installs this CRD, so neither the defaults nor the
+          validation rules below are enforced at runtime. RunFunction must apply and
+          check them itself. They exist for documentation and for tools such as
+          `crossplane beta validate`.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          exclude:
+            description: |-
+              Exclude is a list of composition resource names that are never
+              preserved, regardless of Mode. These are the keys of the desired and
+              observed resource maps, i.e. the composition resource names assigned by
+              whichever function rendered the resource, not the metadata.name of the
+              composed object.
+            items:
+              type: string
+            type: array
+            x-kubernetes-list-type: set
+          intendedResources:
+            description: |-
+              IntendedResources tells the Function where to find the names of the
+              composed resources that should exist for the current composite
+              resource. Only allowed when Mode is Intended. Optional even then: all
+              of its fields have defaults.
+            properties:
+              context:
+                description: |-
+                  Context configures the Context source. Only used when Source is
+                  Context. Optional: all of its fields have defaults.
+                properties:
+                  key:
+                    default: preserveresources.fn.crossplane.io/intended-resources
+                    description: |-
+                      Key is the pipeline context key holding the list of intended
+                      composition resource names.
+                    type: string
+                type: object
+              source:
+                default: Context
+                description: |-
+                  Source of the list. Only Context is supported.
+
+                  "Context" reads a list of strings from the pipeline context. An earlier
+                  step, e.g. function-go-templating with a `kind: Context` output, is
+                  expected to write it. Configure it with the Context block.
+                enum:
+                - Context
+                type: string
+            type: object
+            x-kubernetes-validations:
+            - message: context may only be set when source is Context
+              rule: '!has(self.context) || !has(self.source) || self.source == ''Context'''
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          mode:
+            default: All
+            description: |-
+              Mode selects which observed composed resources are candidates for
+              preservation.
+
+              "All" (the default) preserves every observed resource that is not
+              already in the desired state, except those excluded by Exclude or by the
+              preserveresources.fn.crossplane.io/preserve="false" annotation.
+
+              "Annotated" inverts the logic: nothing is preserved unless the observed
+              resource carries preserveresources.fn.crossplane.io/preserve="true".
+
+              "Intended" preserves only the observed resources whose names appear in
+              the list described by IntendedResources. The preserve annotation is
+              ignored in this mode. Use it when resources can be retired on purpose,
+              e.g. when an instance count is scaled down.
+            enum:
+            - All
+            - Annotated
+            - Intended
+            type: string
+        type: object
+        x-kubernetes-validations:
+        - message: intendedResources may only be set when mode is Intended
+          rule: '!has(self.intendedResources) || (has(self.mode) && self.mode == ''Intended'')'
+    served: true
+    storage: true

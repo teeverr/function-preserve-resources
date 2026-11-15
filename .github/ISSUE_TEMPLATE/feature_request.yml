@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an idea for this function
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the suggestion! Please search the existing issues first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you facing?
+      description: Tell us about your use case. It's fine if it is hypothetical.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: How could this function help solve it?
+      description: The behaviour or input you would like, for example an example `input:` block.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds you use today, or other approaches you thought about.

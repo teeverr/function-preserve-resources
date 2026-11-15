@@ -1,0 +1,310 @@
+package v1beta1
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+// errString returns err.Error(), or "" for a nil error. Error messages are part
+// of the contract: they end up in the XR's conditions, so tests pin them.
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func TestModeIsValid(t *testing.T) {
+	cases := map[string]struct {
+		m    Mode
+		want bool
+	}{
+		"All":       {m: ModeAll, want: true},
+		"Annotated": {m: ModeAnnotated, want: true},
+		"Intended":  {m: ModeIntended, want: true},
+		"Empty":     {m: "", want: false},
+		"Unknown":   {m: "Bogus", want: false},
+		"WrongCase": {m: "all", want: false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.m.IsValid(); got != tc.want {
+				t.Errorf("Mode(%q).IsValid(): want %v, got %v", tc.m, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestIntendedResourcesSourceIsValid(t *testing.T) {
+	cases := map[string]struct {
+		s    IntendedResourcesSource
+		want bool
+	}{
+		"Context": {s: IntendedResourcesSourceContext, want: true},
+		"Empty":   {s: "", want: false},
+		"Unknown": {s: "Inline", want: false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.s.IsValid(); got != tc.want {
+				t.Errorf("IntendedResourcesSource(%q).IsValid(): want %v, got %v", tc.s, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestPreserveResourcesDefault(t *testing.T) {
+	cases := map[string]struct {
+		reason string
+		in     *PreserveResources
+		want   *PreserveResources
+	}{
+		"EmptyModeDefaultsToAll": {
+			reason: "An omitted mode should default to All.",
+			in:     &PreserveResources{},
+			want:   &PreserveResources{Mode: ModeAll},
+		},
+		"ExplicitModeIsKept": {
+			reason: "An explicit mode should not be overwritten.",
+			in:     &PreserveResources{Mode: ModeAnnotated},
+			want:   &PreserveResources{Mode: ModeAnnotated},
+		},
+		"UnknownModeIsKept": {
+			reason: "Default should not hide an invalid mode; Validate reports it.",
+			in:     &PreserveResources{Mode: "Bogus"},
+			want:   &PreserveResources{Mode: "Bogus"},
+		},
+		"NonIntendedModeDoesNotCreateBlock": {
+			reason: "intendedResources should only be created in Intended mode.",
+			in:     &PreserveResources{Mode: ModeAll},
+			want:   &PreserveResources{Mode: ModeAll},
+		},
+		"IntendedModeCreatesBlock": {
+			reason: "mode: Intended alone should be a complete configuration.",
+			in:     &PreserveResources{Mode: ModeIntended},
+			want: &PreserveResources{
+				Mode: ModeIntended,
+				IntendedResources: &IntendedResources{
+					Source:  IntendedResourcesSourceContext,
+					Context: &ContextSource{Key: DefaultContextKey},
+				},
+			},
+		},
+		"EmptyBlockIsDefaulted": {
+			reason: "intendedResources: {} should get every default.",
+			in:     &PreserveResources{Mode: ModeIntended, IntendedResources: &IntendedResources{}},
+			want: &PreserveResources{
+				Mode: ModeIntended,
+				IntendedResources: &IntendedResources{
+					Source:  IntendedResourcesSourceContext,
+					Context: &ContextSource{Key: DefaultContextKey},
+				},
+			},
+		},
+		"EmptyContextBlockGetsDefaultKey": {
+			reason: "context: {} should get the default key.",
+			in: &PreserveResources{
+				Mode:              ModeIntended,
+				IntendedResources: &IntendedResources{Source: IntendedResourcesSourceContext, Context: &ContextSource{}},
+			},
+			want: &PreserveResources{
+				Mode: ModeIntended,
+				IntendedResources: &IntendedResources{
+					Source:  IntendedResourcesSourceContext,
+					Context: &ContextSource{Key: DefaultContextKey},
+				},
+			},
+		},
+		"CustomKeyIsKept": {
+			reason: "An explicit context key should not be overwritten.",
+			in: &PreserveResources{
+				Mode:              ModeIntended,
+				IntendedResources: &IntendedResources{Context: &ContextSource{Key: "custom"}},
+			},
+			want: &PreserveResources{
+				Mode: ModeIntended,
+				IntendedResources: &IntendedResources{
+					Source:  IntendedResourcesSourceContext,
+					Context: &ContextSource{Key: "custom"},
+				},
+			},
+		},
+		"UnknownSourceGetsNoContextBlock": {
+			reason: "Context defaults only apply to the Context source.",
+			in: &PreserveResources{
+				Mode:              ModeIntended,
+				IntendedResources: &IntendedResources{Source: "Inline"},
+			},
+			want: &PreserveResources{
+				Mode:              ModeIntended,
+				IntendedResources: &IntendedResources{Source: "Inline"},
+			},
+		},
+		"BlockWithOtherModeIsStillDefaulted": {
+			reason: "A misplaced block is defaulted too; Validate rejects it afterwards.",
+			in:     &PreserveResources{Mode: ModeAll, IntendedResources: &IntendedResources{}},
+			want: &PreserveResources{
+				Mode: ModeAll,
+				IntendedResources: &IntendedResources{
+					Source:  IntendedResourcesSourceContext,
+					Context: &ContextSource{Key: DefaultContextKey},
+				},
+			},
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			tc.in.Default()
+			if diff := cmp.Diff(tc.want, tc.in); diff != "" {
+				t.Errorf("%s\nDefault(): -want, +got:\n%s", tc.reason, diff)
+			}
+		})
+	}
+}
+
+func TestPreserveResourcesValidate(t *testing.T) {
+	validIntended := func() *IntendedResources {
+		return &IntendedResources{
+			Source:  IntendedResourcesSourceContext,
+			Context: &ContextSource{Key: DefaultContextKey},
+		}
+	}
+
+	cases := map[string]struct {
+		reason string
+		in     *PreserveResources
+		want   string
+	}{
+		"ValidAll": {
+			reason: "Mode All with no other fields is valid.",
+			in:     &PreserveResources{Mode: ModeAll},
+		},
+		"ValidAnnotatedWithExclude": {
+			reason: "Unique exclude entries are valid.",
+			in:     &PreserveResources{Mode: ModeAnnotated, Exclude: []string{"a", "b"}},
+		},
+		"ValidIntended": {
+			reason: "Mode Intended with a defaulted block is valid.",
+			in:     &PreserveResources{Mode: ModeIntended, IntendedResources: validIntended()},
+		},
+		"EmptyMode": {
+			reason: "Validate expects Default to have run, so an empty mode is invalid.",
+			in:     &PreserveResources{},
+			want:   `unknown mode ""; must be one of ["All" "Annotated" "Intended"]`,
+		},
+		"UnknownMode": {
+			reason: "An unknown mode should list the valid ones.",
+			in:     &PreserveResources{Mode: "Bogus"},
+			want:   `unknown mode "Bogus"; must be one of ["All" "Annotated" "Intended"]`,
+		},
+		"UnknownModeSkipsModeDependentCheck": {
+			reason: "With an unknown mode, 'must not be set when mode is Bogus' would only be noise.",
+			in:     &PreserveResources{Mode: "Bogus", IntendedResources: validIntended()},
+			want:   `unknown mode "Bogus"; must be one of ["All" "Annotated" "Intended"]`,
+		},
+		"IntendedResourcesWithModeAll": {
+			reason: "intendedResources is only allowed in Intended mode.",
+			in:     &PreserveResources{Mode: ModeAll, IntendedResources: validIntended()},
+			want:   `intendedResources must not be set when mode is "All"`,
+		},
+		"IntendedResourcesWithModeAnnotated": {
+			reason: "intendedResources is only allowed in Intended mode.",
+			in:     &PreserveResources{Mode: ModeAnnotated, IntendedResources: validIntended()},
+			want:   `intendedResources must not be set when mode is "Annotated"`,
+		},
+		"UnknownSource": {
+			reason: "Errors from IntendedResources.Validate should be surfaced.",
+			in:     &PreserveResources{Mode: ModeIntended, IntendedResources: &IntendedResources{Source: "Inline"}},
+			want:   `unknown intendedResources.source "Inline"; must be one of ["Context"]`,
+		},
+		"DuplicateExclude": {
+			reason: "All duplicate entries should be reported in one error, each name once.",
+			in:     &PreserveResources{Mode: ModeAll, Exclude: []string{"a", "b", "a", "c", "b", "a"}},
+			want:   `duplicates in exclude: ["a" "b"]`,
+		},
+		"MultipleErrors": {
+			reason: "Independent errors should all be reported at once, in order.",
+			in: &PreserveResources{
+				Mode:              "Bogus",
+				IntendedResources: &IntendedResources{Source: "Inline"},
+				Exclude:           []string{"x", "x"},
+			},
+			want: `[unknown mode "Bogus"; must be one of ["All" "Annotated" "Intended"], ` +
+				`unknown intendedResources.source "Inline"; must be one of ["Context"], ` +
+				`duplicates in exclude: ["x"]]`,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := errString(tc.in.Validate())
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("%s\nValidate(): -want, +got error:\n%s", tc.reason, diff)
+			}
+		})
+	}
+}
+
+func TestIntendedResourcesValidate(t *testing.T) {
+	cases := map[string]struct {
+		reason string
+		ir     *IntendedResources
+		want   string
+	}{
+		"ValidContext": {
+			reason: "Source Context with its block is valid.",
+			ir:     &IntendedResources{Source: IntendedResourcesSourceContext, Context: &ContextSource{Key: "k"}},
+		},
+		"ValidContextWithoutBlock": {
+			reason: "The source's own block is optional.",
+			ir:     &IntendedResources{Source: IntendedResourcesSourceContext},
+		},
+		"EmptySource": {
+			reason: "Validate expects Default to have run, so an empty source is invalid.",
+			ir:     &IntendedResources{},
+			want:   `unknown intendedResources.source ""; must be one of ["Context"]`,
+		},
+		"UnknownSourceSkipsBlockCheck": {
+			reason: "With an unknown source, 'context may only be set ...' would only be noise.",
+			ir:     &IntendedResources{Source: "Inline", Context: &ContextSource{Key: "k"}},
+			want:   `unknown intendedResources.source "Inline"; must be one of ["Context"]`,
+		},
+		// A "block of another source is set" case needs a second valid source;
+		// add it together with IntendedResourcesSourceInline.
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := errString(tc.ir.Validate())
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("%s\nValidate(): -want, +got error:\n%s", tc.reason, diff)
+			}
+		})
+	}
+}
+
+// TestDefaultedInputIsValid checks that every minimal configuration documented
+// in the README is valid once defaulted.
+func TestDefaultedInputIsValid(t *testing.T) {
+	cases := map[string]*PreserveResources{
+		"Empty":                   {},
+		"Annotated":               {Mode: ModeAnnotated},
+		"IntendedOnly":            {Mode: ModeIntended},
+		"IntendedWithEmptyBlock":  {Mode: ModeIntended, IntendedResources: &IntendedResources{}},
+		"IntendedWithCustomKey":   {Mode: ModeIntended, IntendedResources: &IntendedResources{Context: &ContextSource{Key: "custom"}}},
+		"IntendedWithExplicitAll": {Mode: ModeIntended, IntendedResources: &IntendedResources{Source: IntendedResourcesSourceContext, Context: &ContextSource{Key: DefaultContextKey}}},
+	}
+
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			in.Default()
+			if err := in.Validate(); err != nil {
+				t.Errorf("Default() then Validate(): unexpected error: %v", err)
+			}
+		})
+	}
+}

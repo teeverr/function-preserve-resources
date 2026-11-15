@@ -1,0 +1,30 @@
+# Exercises this function on its own, with no other function images to pull.
+#
+# The `basic` example is more realistic but needs function-go-templating, which
+# means pulling an image from a registry. Use this one when you are offline,
+# behind a TLS-intercepting proxy, or just want a fast feedback loop:
+#
+#   make run              # terminal 1
+#   make render-isolated  # terminal 2
+#
+# The desired state starts empty, so every observed resource is a preservation
+# candidate and the exclusion rules are the only thing deciding the outcome.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: preserve-only
+spec:
+  compositeTypeRef:
+    apiVersion: example.crossplane.io/v1beta1
+    kind: XR
+  mode: Pipeline
+  pipeline:
+    - step: preserve-resources
+      functionRef:
+        name: function-preserve-resources
+      input:
+        apiVersion: preserveresources.fn.crossplane.io/v1beta1
+        kind: PreserveResources
+        mode: All
+        exclude:
+          - transient-config

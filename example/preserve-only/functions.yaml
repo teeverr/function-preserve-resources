@@ -1,0 +1,7 @@
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-preserve-resources
+spec:
+  package: ghcr.io/teeverr/function-preserve-resources:v0.0.0

@@ -1,0 +1,24 @@
+---
+apiVersion: meta.pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-preserve-resources
+  annotations:
+    meta.crossplane.io/maintainer: Kirill Sushkov <teevertd42@gmail.com>
+    meta.crossplane.io/source: github.com/teeverr/function-preserve-resources
+    meta.crossplane.io/license: Apache-2.0
+    meta.crossplane.io/description: |
+      A composition function that preserves already-created composed resources.
+    meta.crossplane.io/readme: |
+      Composition pipelines often render a resource only once its dependencies
+      are ready. On a later reconcile, a template may stop rendering a resource
+      it rendered before - and because Crossplane treats the desired state as
+      authoritative, that resource gets deleted.
+
+      Add this function as the last step of your pipeline and every resource
+      Crossplane has already created is copied from observed state back into
+      desired state, unless an earlier step explicitly asked for it not to be.
+      See the README for exclusion annotations and modes.
+spec:
+  capabilities:
+  - composition

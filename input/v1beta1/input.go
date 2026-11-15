@@ -1,0 +1,145 @@
+// Package v1beta1 contains the input type for this Function.
+// +kubebuilder:object:generate=true
+// +groupName=preserveresources.fn.crossplane.io
+// +versionName=v1beta1
+package v1beta1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// This isn't a custom resource, in the sense that we never install its CRD.
+// It is a KRM-like object, so we generate a CRD to describe its schema.
+
+// PreserveResources tells this Function which observed composed resources to
+// copy back into the desired state.
+//
+// The Function is intended to run as the last step of a Composition pipeline,
+// immediately before function-auto-ready. Earlier steps frequently render a
+// resource only once its dependencies are ready; without this Function those
+// resources would disappear from the desired state on subsequent reconciles and
+// Crossplane would delete them.
+//
+// Crossplane never installs this CRD, so neither the defaults nor the
+// validation rules below are enforced at runtime. RunFunction must apply and
+// check them itself. They exist for documentation and for tools such as
+// `crossplane beta validate`.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:storageversion
+// +kubebuilder:resource:categories=crossplane
+// +kubebuilder:validation:XValidation:rule="!has(self.intendedResources) || (has(self.mode) && self.mode == 'Intended')",message="intendedResources may only be set when mode is Intended"
+type PreserveResources struct {
+	metav1.TypeMeta `json:",inline"`
+
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	// Mode selects which observed composed resources are candidates for
+	// preservation.
+	//
+	// "All" (the default) preserves every observed resource that is not
+	// already in the desired state, except those excluded by Exclude or by the
+	// preserveresources.fn.crossplane.io/preserve="false" annotation.
+	//
+	// "Annotated" inverts the logic: nothing is preserved unless the observed
+	// resource carries preserveresources.fn.crossplane.io/preserve="true".
+	//
+	// "Intended" preserves only the observed resources whose names appear in
+	// the list described by IntendedResources. The preserve annotation is
+	// ignored in this mode. Use it when resources can be retired on purpose,
+	// e.g. when an instance count is scaled down.
+	//
+	// +kubebuilder:validation:Enum=All;Annotated;Intended
+	// +kubebuilder:default=All
+	// +optional
+	Mode Mode `json:"mode,omitempty"`
+
+	// Exclude is a list of composition resource names that are never
+	// preserved, regardless of Mode. These are the keys of the desired and
+	// observed resource maps, i.e. the composition resource names assigned by
+	// whichever function rendered the resource, not the metadata.name of the
+	// composed object.
+	//
+	// +listType=set
+	// +optional
+	Exclude []string `json:"exclude,omitempty"`
+
+	// IntendedResources tells the Function where to find the names of the
+	// composed resources that should exist for the current composite
+	// resource. Only allowed when Mode is Intended. Optional even then: all
+	// of its fields have defaults.
+	//
+	// +optional
+	IntendedResources *IntendedResources `json:"intendedResources,omitempty"`
+}
+
+// A Mode determines which observed resources are candidates for preservation.
+type Mode string
+
+const (
+	// ModeAll preserves every observed resource missing from the desired
+	// state unless it is explicitly excluded. This is the default: it is what
+	// makes a bare invocation of this Function "preserve everything".
+	ModeAll Mode = "All"
+
+	// ModeAnnotated preserves only observed resources that explicitly opt in
+	// via annotation. This is the reverse of ModeAll.
+	ModeAnnotated Mode = "Annotated"
+
+	// ModeIntended preserves only observed resources that an earlier pipeline
+	// step listed as intended. It distinguishes a resource that is
+	// temporarily not rendered (gated, so preserve it) from one that was
+	// removed on purpose (retired, so let Crossplane delete it).
+	ModeIntended Mode = "Intended"
+)
+
+// IntendedResources describes where the list of intended composition resource
+// names comes from.
+//
+// It is a discriminated union: Source selects the source, and only the
+// matching sub-block (e.g. Context for Source Context) may be set. New sources
+// add a new enum value and a new sub-block instead of new top-level fields.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.context) || !has(self.source) || self.source == 'Context'",message="context may only be set when source is Context"
+type IntendedResources struct {
+	// Source of the list. Only Context is supported.
+	//
+	// "Context" reads a list of strings from the pipeline context. An earlier
+	// step, e.g. function-go-templating with a `kind: Context` output, is
+	// expected to write it. Configure it with the Context block.
+	//
+	// +kubebuilder:validation:Enum=Context
+	// +kubebuilder:default=Context
+	// +optional
+	Source IntendedResourcesSource `json:"source,omitempty"`
+
+	// Context configures the Context source. Only used when Source is
+	// Context. Optional: all of its fields have defaults.
+	//
+	// +optional
+	Context *ContextSource `json:"context,omitempty"`
+}
+
+// An IntendedResourcesSource is where the intended resource names are read
+// from.
+type IntendedResourcesSource string
+
+const (
+	// IntendedResourcesSourceContext reads the names from the pipeline
+	// context.
+	IntendedResourcesSourceContext IntendedResourcesSource = "Context"
+)
+
+// ContextSource reads the intended resource names from the pipeline context.
+type ContextSource struct {
+	// Key is the pipeline context key holding the list of intended
+	// composition resource names.
+	//
+	// +kubebuilder:default="preserveresources.fn.crossplane.io/intended-resources"
+	// +optional
+	Key string `json:"key,omitempty"`
+}
+
+// DefaultContextKey is the context key used when the Context block or its Key
+// is omitted.
+const DefaultContextKey = "preserveresources.fn.crossplane.io/intended-resources"

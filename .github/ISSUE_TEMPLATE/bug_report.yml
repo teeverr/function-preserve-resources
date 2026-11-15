@@ -1,0 +1,57 @@
+name: Bug report
+description: Report something that does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report a bug! Please search the existing issues first.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Function input
+      description: The `input:` block of the function-preserve-resources pipeline step.
+      render: yaml
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: |
+        Ideally, the files you passed to `crossplane render` (XR, composition, functions, observed resources) and the
+        output you got. Remove any secrets.
+    validations:
+      required: true
+
+  - type: input
+    id: function-version
+    attributes:
+      label: Function version
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: crossplane-version
+    attributes:
+      label: Crossplane version
+      placeholder: v2.1.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Logs, the Kubernetes version, other functions in the pipeline, etc.

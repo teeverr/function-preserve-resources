@@ -1,0 +1,100 @@
+# Adapted from https://github.com/crossplane/crossplane/blob/main/.golangci.yml
+version: "2"
+
+output:
+  formats:
+    text:
+      path: stderr
+
+linters:
+  default: all
+  disable:
+    # Linters we would like to enable, but that are noisy on a young codebase.
+    - wrapcheck
+    - varnamelen
+    - testpackage
+    - paralleltest
+    - nilnil
+    - funcorder
+
+    # Requires every struct literal to set every field. Impractical with
+    # Kubernetes and protobuf types, which have dozens of optional fields.
+    - exhaustruct
+    - exhaustruct_v5
+
+    # Needs an explicit allow/deny list to be meaningful. Enable once there is
+    # a dependency policy worth enforcing.
+    - depguard
+
+    # These linters add whitespace in an attempt to make code more readable.
+    # This isn't a widely accepted Go best practice.
+    - wsl
+    - wsl_v5
+    - nlreturn
+
+    # We value readability over micro-optimised string formatting.
+    - perfsprint
+
+    # Requires all errors be wrapped with fmt.Errorf and forbids inline
+    # errors.New. More strict than we need; we use the crossplane-runtime
+    # errors package.
+    - err113
+
+    # `if err := f(); err != nil` is idiomatic and used throughout the
+    # Crossplane function SDK examples.
+    - noinlineerr
+
+    # Named returns are used deliberately where they document a tri-state
+    # result, e.g. preserveAnnotation's (value, found).
+    - nonamedreturns
+
+    # Struct tag alignment produces large, churn-heavy diffs for no benefit.
+    - tagalign
+
+    # Flags things like 1024*1024. Not worth a named constant.
+    - mnd
+
+    # Table-driven tests conventionally carry a ctx in the args struct.
+    - containedctx
+
+    # These duplicate gocognit, but calculate complexity differently.
+    - gocyclo
+    - cyclop
+    - nestif
+    - funlen
+    - maintidx
+
+    # Enforcing a hard line length limit is not idiomatic Go.
+    - lll
+
+  settings:
+    godox:
+      # This is a skeleton and is intentionally full of TODOs. Once the
+      # Function is implemented, drop this setting so stale TODOs get flagged.
+      keywords:
+        - FIXME
+
+  exclusions:
+    rules:
+      # Generated code.
+      - path: zz_generated\..*\.go
+        linters:
+          - all
+      # Placeholder helpers are not called from anywhere yet. Remove this
+      # exclusion once the TODOs in preserve.go are implemented.
+      - path: preserve\.go
+        linters:
+          - unparam
+          - dogsled
+      # Tests may be long and repetitive; table tests are the point.
+      - path: _test\.go
+        linters:
+          - dupl
+          - gochecknoglobals
+          - maintidx
+          # Literal values in test tables read better than named constants.
+          - goconst
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

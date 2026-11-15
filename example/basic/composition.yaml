@@ -1,0 +1,74 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: example-basic
+spec:
+  compositeTypeRef:
+    apiVersion: example.crossplane.io/v1beta1
+    kind: XR
+  mode: Pipeline
+  pipeline:
+    # A typical conditional-rendering step: the "policy" resource is only
+    # rendered once its dependency is ready. On a reconcile where the condition
+    # is false, the policy is absent from the desired state - and Crossplane
+    # would delete it, were it not for the preserve step below.
+    - step: render-resources
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: Bucket
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: bucket
+            spec:
+              forProvider:
+                region: eu-central-1
+
+            {{- if .observed.composite.resource.spec.dependenciesReady }}
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: BucketPolicy
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: policy
+            spec:
+              forProvider:
+                region: eu-central-1
+            {{- end }}
+
+            # This one opts out of preservation: it is cheap to recreate and
+            # should always reflect the current template, never the last
+            # observed state.
+            ---
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              annotations:
+                gotemplating.fn.crossplane.io/composition-resource-name: transient-config
+                preserveresources.fn.crossplane.io/preserve: "false"
+            data:
+              rendered: "true"
+
+    # Preserve everything Crossplane already created that the step above did
+    # not render this time around. Must come before auto-ready.
+    - step: preserve-resources
+      functionRef:
+        name: function-preserve-resources
+      input:
+        apiVersion: preserveresources.fn.crossplane.io/v1beta1
+        kind: PreserveResources
+        mode: All
+        # Never preserve this one, no matter what it is annotated with.
+        exclude:
+          - transient-config
+
+    - step: automatically-detect-ready-composed-resources
+      functionRef:
+        name: function-auto-ready

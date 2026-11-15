@@ -1,0 +1,9 @@
+apiVersion: example.crossplane.io/v1beta1
+kind: XR
+metadata:
+  name: example-xr
+spec:
+  # The templating step below only renders the "policy" resource once this is
+  # true. Flip it to false and re-render: without this function the policy
+  # vanishes from the desired state; with it, the policy is preserved.
+  dependenciesReady: false
