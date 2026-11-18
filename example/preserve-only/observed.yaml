@@ -4,7 +4,7 @@
 #
 #   bucket            -> preserved   (nothing excludes it)
 #   policy            -> preserved   (nothing excludes it)
-#   transient-config  -> skipped     (listed in the composition's `exclude`)
+#   transient-config  -> skipped     (listed in the composition's `excludeResources`)
 #   opted-out         -> skipped     (annotated preserve: "false")
 apiVersion: s3.aws.upbound.io/v1beta1
 kind: Bucket

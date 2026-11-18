@@ -14,7 +14,7 @@ all welcome.
 See the [Developing](README.md#developing) section of the README for setting up, running and rendering the function
 locally.
 
-- After changing types in `input/v1beta1/`, run `make generate` and commit the regenerated files.
+- After changing types in `input/v1alpha1/`, run `make generate` and commit the regenerated files.
 - Add or update unit tests for every behaviour change.
 - Before opening a pull request, run:
 

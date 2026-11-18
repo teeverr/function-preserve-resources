@@ -31,22 +31,48 @@ set.
 **Why:** earlier steps always win, so appending this step to any pipeline cannot change existing behaviour. This is the
 function's main safety guarantee and is pinned by `fn_test.go` (`DoesNotOverrideDesired`).
 
-### 2. Preserved resources are rebuilt from an allow-list
+### 2. Preserved resources are rebuilt: all user fields, metadata from a deny-list
 
-A preserved resource is rebuilt from the observed one, keeping only:
+A preserved resource is rebuilt from the observed one, keeping:
 
 - `apiVersion`, `kind`
+- every other top-level field except `metadata` and `status`
 - `metadata.name`, `metadata.namespace`
-- `metadata.annotations["crossplane.io/external-name"]`
-- `spec`
+- `metadata.labels` and `metadata.annotations`, except keys on a deny-list
 
-Everything else (status, uid, resourceVersion, managedFields, ownerReferences, other labels and annotations) is dropped.
-Readiness is left unspecified; it is decided the same way as for any other desired resource (by a later step, or by
-Crossplane).
+The rest of `metadata` (uid, resourceVersion, generation, creationTimestamp, managedFields, ownerReferences, ...) and
+`status` are dropped. Readiness is left unspecified; it is decided the same way as for any other desired resource (by a
+later step, or by Crossplane).
 
-**Why:** observed objects carry server-populated state that must not be echoed back as desired state. An allow-list
-stays safe when Kubernetes or providers add new metadata fields; a deny-list does not. Losing external-name can make a
-provider create a duplicate external resource.
+The label and annotation deny-list is the union of three layers, each of which can only add keys:
+
+1. a built-in list of keys that other controllers write and remove on their own, at least the provider's
+   `crossplane.io/external-create-pending`, `-succeeded` and `-failed`, and
+   `kubectl.kubernetes.io/last-applied-configuration`;
+2. a global list, set on the function's deployment: the `--exclude-annotation` and `--exclude-label` flags or the
+   `EXCLUDE_ANNOTATIONS` and `EXCLUDE_LABELS` environment variables, typically via a `DeploymentRuntimeConfig`;
+3. `excludeAnnotations` and `excludeLabels` in the step input.
+
+**Why all top-level fields:** in Kubernetes, every top-level field except `apiVersion`, `kind`, `metadata` and `status`
+is user input, and many kinds have no `spec` (ConfigMap and Secret `data`, Role `rules`, RoleBinding `subjects` and
+`roleRef`). Crossplane v2 can compose any of them.
+
+**Why labels and annotations are kept:** Crossplane applies desired composed resources with server-side apply, as field
+manager `apiextensions.crossplane.io/composed/<hash>`. A field that manager applied before and now omits is removed
+from the object. Keeping only external-name would strip every label and annotation the composition rendered while the
+resource is preserved, including the `preserve: "true"` annotation itself, after which `Annotated` mode would stop
+preserving it.
+
+**Why a deny-list for them:** every copied key becomes co-owned by Crossplane. A key another controller manages could
+then be re-applied after that controller removed it. For `external-create-pending` that can stall the provider with
+"cannot determine creation result".
+
+**Why layers only add:** a mistake in one composition must not be able to remove a safety entry.
+
+**Protected annotations:** `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` cannot be
+excluded. Without the first, server-side apply removes it and `Annotated` mode stops preserving the resource; without
+the second, a provider can lose track of the external resource and create a duplicate. Excluding them is an error, in
+the step input and in the global flags, rather than silently ignored.
 
 `PreserveConnectionDetails` was dropped: the SDK's `resource.DesiredComposed` only carries `Resource` and `Ready`.
 
@@ -63,7 +89,7 @@ provider create a duplicate external resource.
 Precedence in `shouldPreserve` (first match wins):
 
 1. Already desired: not preserved.
-2. In `exclude`: not preserved. Applies in every mode.
+2. In `excludeResources`: not preserved. Applies in every mode.
 3. `Intended` mode: preserved only if the resource is in the intended list. The annotation is ignored.
 4. Annotation present: its value decides.
 5. Otherwise: preserved in `All`, not preserved in `Annotated`.
@@ -114,11 +140,14 @@ failure this function exists to prevent. A typo in the key must fail loudly.
 
 ### 7. Input is defaulted and validated in code
 
-`PreserveResources.Default()` and `Validate()` (in `input/v1beta1/validation.go`) enforce what the input CRD declares.
+`PreserveResources.Default()` and `Validate()` (in `input/v1alpha1/validation.go`) enforce what the input CRD declares.
 
 **Why:** Crossplane never installs the input CRD. The Composition CRD stores `pipeline[].input` without a schema, and
-`request.GetInput` only unmarshals JSON. CRD defaults, enums and CEL rules never apply at runtime; the CRD in
-`package/input/` is documentation only.
+`request.GetInput` only unmarshals JSON. CRD defaults, enums and CEL rules never apply at runtime.
+
+The CRD in `package/input/` still mirrors every check as an enum or CEL rule: `crossplane beta validate` evaluates both
+on the inputs of Composition pipeline steps (verified with CLI v2.0.2), so CI can catch mistakes before deploying.
+`Validate` and the CRD rules must be kept in sync.
 
 `Validate` reports all independent problems at once as a flat list (`[a, b, c]`) using the SDK's `errors.Join`.
 Checks that only follow from an already reported problem are skipped (for example, the mode/intendedResources check
@@ -127,12 +156,23 @@ when the mode is unknown).
 **Why aggregate:** every attempt to fix the input costs a full apply-and-reconcile cycle, so reporting everything at
 once saves real time.
 
+### 8. An invalid preserve annotation value is a fatal error
+
+Only the exact values `"true"` and `"false"` are accepted. Anything else (`"yes"`, `"True"`, `"1"`, `""`) fails the
+function. In `Intended` mode the annotation is not read, so an invalid value there is not an error.
+
+**Why:** guessing is unsafe. Treating a typo like `"flase"` as absent would let Crossplane delete the resource in
+`Annotated` mode. A failed step makes Crossplane apply nothing from that reconcile, so nothing is deleted while the
+annotation is fixed. Accepting only the documented values (rather than everything `strconv.ParseBool` accepts) keeps
+users from depending on undocumented spellings. This follows decision 6: fail loudly rather than guess.
+
 ## Open questions
 
-- Unparseable annotation values (`"yes"`, `""`): fatal error, warning, or ignore?
-- Resources without `spec` (ConfigMap `data`, Secret `stringData`): copy other top-level fields?
 - Emitting `response.Normalf` on every reconcile may be noisy. Emit only when something was preserved?
-- Missing external-name annotation on an observed resource: preserve silently or fail?
+- Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update, and server-side apply
+  removing labels and annotations that a preserved resource omits.
+- Should `excludeAnnotations` and `excludeLabels` support prefixes such as `example.com/*`?
+- The input field names are provisional until reviewed (`excludeResources`, `excludeAnnotations`, `excludeLabels`).
 
 ## Changes
 
@@ -140,4 +180,6 @@ once saves real time.
 |------------|----------------|--------|
 | 2026-11-14 | Kirill Sushkov | Initial design: add-only invariant, allow-list rebuild, modes `All` and `Annotated`, `exclude`, annotation read from observed state. |
 | 2026-11-14 | Kirill Sushkov | Added `mode: Intended` with `intendedResources` read from the pipeline context, to distinguish gated from retired resources (e.g. scaling `numInstances` down). The annotation is ignored in this mode. |
-| 2026-11-15 | Kirill Sushkov | Replaced `intendedResources.contextKey` with the `source` + `context.key` union. Made `intendedResources` optional with `mode: Intended`. Moved defaulting and validation into `input/v1beta1` with aggregated errors. |
+| 2026-11-15 | Kirill Sushkov | Replaced `intendedResources.contextKey` with the `source` + `context.key` union. Made `intendedResources` optional with `mode: Intended`. Moved defaulting and validation into `input/v1alpha1` with aggregated errors. |
+| 2026-11-18 | Kirill Sushkov | An invalid `preserve` annotation value is a fatal error; only `"true"` and `"false"` are valid. |
+| 2026-11-18 | Kirill Sushkov | Input API version `v1beta1` → `v1alpha1` while the contract settles. `exclude` → `excludeResources`; added `excludeAnnotations` and `excludeLabels`. Decision 2: copy all top-level fields except `metadata`/`status`, and labels/annotations minus a layered deny-list, because of server-side apply. |

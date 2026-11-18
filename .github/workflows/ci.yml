@@ -51,7 +51,7 @@ jobs:
       - name: Check generated files are up to date
         run: |
           go generate ./...
-          git diff --exit-code input/v1beta1/zz_generated.deepcopy.go package/input
+          git diff --exit-code input/v1alpha1/zz_generated.deepcopy.go package/input
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9

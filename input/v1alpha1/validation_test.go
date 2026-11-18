@@ -1,9 +1,11 @@
-package v1beta1
+package v1alpha1
 
 import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/crossplane/function-sdk-go/errors"
 )
 
 // errString returns err.Error(), or "" for a nil error. Error messages are part
@@ -183,9 +185,14 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			reason: "Mode All with no other fields is valid.",
 			in:     &PreserveResources{Mode: ModeAll},
 		},
-		"ValidAnnotatedWithExclude": {
-			reason: "Unique exclude entries are valid.",
-			in:     &PreserveResources{Mode: ModeAnnotated, Exclude: []string{"a", "b"}},
+		"ValidAnnotatedWithExcludes": {
+			reason: "Unique entries in every exclude list are valid.",
+			in: &PreserveResources{
+				Mode:               ModeAnnotated,
+				ExcludeResources:   []string{"a", "b"},
+				ExcludeAnnotations: []string{"example.com/a", "example.com/b"},
+				ExcludeLabels:      []string{"example.com/a"},
+			},
 		},
 		"ValidIntended": {
 			reason: "Mode Intended with a defaulted block is valid.",
@@ -217,25 +224,58 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			want:   `intendedResources must not be set when mode is "Annotated"`,
 		},
 		"UnknownSource": {
-			reason: "Errors from IntendedResources.Validate should be surfaced.",
+			reason: "Errors from validating intendedResources should be surfaced.",
 			in:     &PreserveResources{Mode: ModeIntended, IntendedResources: &IntendedResources{Source: "Inline"}},
 			want:   `unknown intendedResources.source "Inline"; must be one of ["Context"]`,
 		},
-		"DuplicateExclude": {
+		"DuplicateExcludeResources": {
 			reason: "All duplicate entries should be reported in one error, each name once.",
-			in:     &PreserveResources{Mode: ModeAll, Exclude: []string{"a", "b", "a", "c", "b", "a"}},
-			want:   `duplicates in exclude: ["a" "b"]`,
+			in:     &PreserveResources{Mode: ModeAll, ExcludeResources: []string{"a", "b", "a", "c", "b", "a"}},
+			want:   `duplicates in excludeResources: ["a" "b"]`,
+		},
+		"DuplicateExcludeAnnotations": {
+			reason: "Duplicates in excludeAnnotations should be reported.",
+			in:     &PreserveResources{Mode: ModeAll, ExcludeAnnotations: []string{"example.com/a", "example.com/a"}},
+			want:   `duplicates in excludeAnnotations: ["example.com/a"]`,
+		},
+		"DuplicateExcludeLabels": {
+			reason: "Duplicates in excludeLabels should be reported.",
+			in:     &PreserveResources{Mode: ModeAll, ExcludeLabels: []string{"example.com/a", "example.com/a"}},
+			want:   `duplicates in excludeLabels: ["example.com/a"]`,
+		},
+		"SameKeyInDifferentLists": {
+			reason: "The lists are independent: the same string in two of them is not a duplicate.",
+			in: &PreserveResources{
+				Mode:               ModeAll,
+				ExcludeAnnotations: []string{"example.com/a"},
+				ExcludeLabels:      []string{"example.com/a"},
+			},
+		},
+		"ExcludeProtectedAnnotations": {
+			reason: "The preserve and external-name annotations must always be copied, so they cannot be excluded.",
+			in: &PreserveResources{
+				Mode:               ModeAnnotated,
+				ExcludeAnnotations: []string{"crossplane.io/external-name", "example.com/a", AnnotationKeyPreserve},
+			},
+			want: `excludeAnnotations must not contain protected annotations: ` +
+				`["crossplane.io/external-name" "preserveresources.fn.crossplane.io/preserve"]`,
+		},
+		"ProtectedKeyAsLabel": {
+			reason: "Only annotations are protected; a label with the same key may be excluded.",
+			in:     &PreserveResources{Mode: ModeAll, ExcludeLabels: []string{AnnotationKeyPreserve}},
 		},
 		"MultipleErrors": {
 			reason: "Independent errors should all be reported at once, in order.",
 			in: &PreserveResources{
 				Mode:              "Bogus",
 				IntendedResources: &IntendedResources{Source: "Inline"},
-				Exclude:           []string{"x", "x"},
+				ExcludeResources:  []string{"x", "x"},
+				ExcludeLabels:     []string{"y", "y"},
 			},
 			want: `[unknown mode "Bogus"; must be one of ["All" "Annotated" "Intended"], ` +
 				`unknown intendedResources.source "Inline"; must be one of ["Context"], ` +
-				`duplicates in exclude: ["x"]]`,
+				`duplicates in excludeResources: ["x"], ` +
+				`duplicates in excludeLabels: ["y"]]`,
 		},
 	}
 
@@ -249,7 +289,7 @@ func TestPreserveResourcesValidate(t *testing.T) {
 	}
 }
 
-func TestIntendedResourcesValidate(t *testing.T) {
+func TestIntendedResourcesvalidate(t *testing.T) {
 	cases := map[string]struct {
 		reason string
 		ir     *IntendedResources
@@ -264,7 +304,7 @@ func TestIntendedResourcesValidate(t *testing.T) {
 			ir:     &IntendedResources{Source: IntendedResourcesSourceContext},
 		},
 		"EmptySource": {
-			reason: "Validate expects Default to have run, so an empty source is invalid.",
+			reason: "validate expects Default to have run, so an empty source is invalid.",
 			ir:     &IntendedResources{},
 			want:   `unknown intendedResources.source ""; must be one of ["Context"]`,
 		},
@@ -279,9 +319,9 @@ func TestIntendedResourcesValidate(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := errString(tc.ir.Validate())
+			got := errString(errors.Join(tc.ir.validate()...))
 			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("%s\nValidate(): -want, +got error:\n%s", tc.reason, diff)
+				t.Errorf("%s\nvalidate(): -want, +got error:\n%s", tc.reason, diff)
 			}
 		})
 	}

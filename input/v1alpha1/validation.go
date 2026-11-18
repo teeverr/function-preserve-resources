@@ -1,16 +1,47 @@
-package v1beta1
+package v1alpha1
 
 import (
 	"maps"
 	"slices"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/function-sdk-go/errors"
 )
 
 const (
 	// defaultMode is applied by Default when Mode is empty.
 	defaultMode = ModeAll
+
+	// AnnotationKeyPreserve opts a single composed resource in or out of
+	// preservation in ModeAll and ModeAnnotated. Its value must be exactly
+	// "true" or "false".
+	AnnotationKeyPreserve = "preserveresources.fn.crossplane.io/preserve"
 )
+
+// ProtectedAnnotations are annotation keys that are always copied into a
+// preserved resource and cannot be excluded. Keep the CEL rule on
+// PreserveResources.ExcludeAnnotations in sync:
+//
+//   - AnnotationKeyPreserve: Crossplane applies composed resources with
+//     server-side apply, so omitting it would remove it from the resource. In
+//     ModeAnnotated the resource would then stop being preserved.
+//   - crossplane.io/external-name: without it, a provider can lose track of
+//     the external resource and create a duplicate.
+//
+//nolint:gochecknoglobals // effectively a constant; Go has no const slices.
+var ProtectedAnnotations = []string{AnnotationKeyPreserve, meta.AnnotationKeyExternalName}
+
+// Protected returns the keys in keys that are ProtectedAnnotations, in the
+// order they appear.
+func Protected(keys []string) []string {
+	var found []string
+	for _, k := range keys {
+		if slices.Contains(ProtectedAnnotations, k) {
+			found = append(found, k)
+		}
+	}
+	return found
+}
 
 // Modes lists every valid Mode. Add new Mode constants here too.
 //
@@ -63,8 +94,13 @@ func (in *PreserveResources) Default() {
 }
 
 // Validate reports whether the input is consistent: Mode is known,
-// IntendedResources is only set in ModeIntended, and IntendedResources itself
-// is valid. It enforces at runtime the enums and CEL rules of the input CRD.
+// IntendedResources is only set in ModeIntended, IntendedResources itself is
+// valid, no exclude list has duplicates, and ExcludeAnnotations contains no
+// ProtectedAnnotations. It enforces at runtime the
+// enums and CEL rules of the input CRD.
+//
+// Those CRD rules never run in a cluster, but `crossplane beta validate`
+// evaluates them on pipeline inputs, so keep both in sync.
 //
 // Validate expects Default to have been called; an empty Mode is invalid.
 func (in *PreserveResources) Validate() error {
@@ -81,19 +117,37 @@ func (in *PreserveResources) Validate() error {
 		// final message stays flat: [a, b, c] rather than [a, [b, c]].
 		errs = append(errs, in.IntendedResources.validate()...)
 	}
-	seen := make(map[string]struct{}, len(in.Exclude))
-	var excDups []string
-	for _, n := range in.Exclude {
-		if _, ok := seen[n]; ok && !slices.Contains(excDups, n) {
-			excDups = append(excDups, n)
+	for _, l := range []struct {
+		field string
+		items []string
+	}{
+		{field: "excludeResources", items: in.ExcludeResources},
+		{field: "excludeAnnotations", items: in.ExcludeAnnotations},
+		{field: "excludeLabels", items: in.ExcludeLabels},
+	} {
+		if dups := duplicates(l.items); len(dups) > 0 {
+			errs = append(errs, errors.Errorf("duplicates in %s: %q", l.field, dups))
 		}
-		seen[n] = struct{}{}
 	}
-	if len(excDups) > 0 {
-		errs = append(errs, errors.Errorf("duplicates in exclude: %q", excDups))
+	if p := Protected(in.ExcludeAnnotations); len(p) > 0 {
+		errs = append(errs, errors.Errorf("excludeAnnotations must not contain protected annotations: %q", p))
 	}
 
 	return errors.Join(errs...)
+}
+
+// duplicates returns every item that appears more than once in items, each
+// reported once, in the order of its second occurrence.
+func duplicates(items []string) []string {
+	seen := make(map[string]struct{}, len(items))
+	var dups []string
+	for _, n := range items {
+		if _, ok := seen[n]; ok && !slices.Contains(dups, n) {
+			dups = append(dups, n)
+		}
+		seen[n] = struct{}{}
+	}
+	return dups
 }
 
 // Default sets an empty Source to IntendedResourcesSourceContext. For the
@@ -111,16 +165,11 @@ func (ir *IntendedResources) Default() {
 	}
 }
 
-// Validate reports whether Source is supported and whether only the sub-block
-// that belongs to Source is set.
-//
-// Validate expects Default to have been called; an empty Source is invalid.
-func (ir *IntendedResources) Validate() error {
-	return errors.Join(ir.validate()...)
-}
-
-// validate returns every problem Validate reports, unjoined, so that
+// validate reports whether Source is supported and whether only the sub-block
+// that belongs to Source is set. It returns the problems unjoined, so that
 // PreserveResources.Validate can merge them into a single flat list.
+//
+// validate expects Default to have been called; an empty Source is invalid.
 func (ir *IntendedResources) validate() []error {
 	var errs []error
 	sources := slices.Sorted(maps.Keys(sourceBlocks)) // deterministic order

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/teeverr/function-preserve-resources/input/v1beta1"
+	"github.com/teeverr/function-preserve-resources/input/v1alpha1"
 
 	"github.com/crossplane/function-sdk-go/errors"
 	"github.com/crossplane/function-sdk-go/logging"
@@ -24,7 +24,7 @@ const (
 	// In ModeAnnotated, "true" is required for a resource to be kept at all.
 	// In ModeIntended, the annotation is ignored: it is read from observed
 	// state, so it would keep a retired resource alive forever.
-	annotationKeyPreserve = "preserveresources.fn.crossplane.io/preserve"
+	annotationKeyPreserve = v1alpha1.AnnotationKeyPreserve
 
 	// annotationKeyExternalName is the Crossplane external-name annotation. It
 	// records the identity of the external resource and must survive
@@ -37,6 +37,10 @@ type Function struct {
 	fnv1.UnimplementedFunctionRunnerServiceServer
 
 	log logging.Logger
+
+	// Global deny-lists from the CLI flags. See excludedKeys.
+	excludeAnnotations []string
+	excludeLabels      []string
 }
 
 // RunFunction observes the composed resources Crossplane already created for
@@ -55,7 +59,7 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 	// response from scratch.
 	rsp := response.To(req, response.DefaultTTL)
 
-	in := &v1beta1.PreserveResources{}
+	in := &v1alpha1.PreserveResources{}
 	if err := request.GetInput(req, in); err != nil {
 		response.Fatal(rsp, errors.Wrapf(err, "cannot get Function input from %T", req))
 		return rsp, nil
@@ -87,26 +91,29 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 		return rsp, nil
 	}
 
+	// Built-in, global and step-input keys, merged once per request.
+	ex := excludedKeys{
+		annotations: union(builtinExcludeAnnotations, f.excludeAnnotations, in.ExcludeAnnotations),
+		labels:      union(builtinExcludeLabels, f.excludeLabels, in.ExcludeLabels),
+	}
+
 	f.log.Debug("Preserving resources", "mode", in.Mode, "observed", len(observed), "desired", len(desired))
 
 	preserved := 0
 	for name, o := range observed {
-		// TODO(kirill): decide whether this resource should be preserved.
-		//
-		// Roughly:
-		//   1. skip if `name` is already a key of `desired`  (earlier steps win)
-		//   2. skip if `name` appears in in.Exclude
-		//   3. in ModeIntended, preserve only if `name` is in `intended`
-		//   4. otherwise consult the preserve annotation and in.Mode
-		//
-		// Consider whether an observed resource with no apiVersion/kind (i.e.
-		// one Crossplane has not created yet) should be skipped defensively.
-		if !shouldPreserve(name, o, desired, intended, in) {
+		// TODO(kirill): consider whether an observed resource with no
+		// apiVersion/kind (i.e. one Crossplane has not created yet) should be
+		// skipped defensively.
+		preserve, err := shouldPreserve(name, o, desired, intended, in)
+		if err != nil {
+			response.Fatal(rsp, errors.Wrapf(err, "cannot decide whether to preserve resource %q", name))
+			return rsp, nil
+		}
+		if !preserve {
 			continue
 		}
 
-		// TODO(kirill): build the desired resource from the observed one.
-		cd, err := buildPreservedResource(o, in)
+		cd, err := buildPreservedResource(o, ex)
 		if err != nil {
 			response.Fatal(rsp, errors.Wrapf(err, "cannot build preserved resource %q", name))
 			return rsp, nil

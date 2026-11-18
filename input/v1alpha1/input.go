@@ -1,8 +1,8 @@
-// Package v1beta1 contains the input type for this Function.
+// Package v1alpha1 contains the input type for this Function.
 // +kubebuilder:object:generate=true
 // +groupName=preserveresources.fn.crossplane.io
-// +versionName=v1beta1
-package v1beta1
+// +versionName=v1alpha1
+package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,7 +38,7 @@ type PreserveResources struct {
 	// preservation.
 	//
 	// "All" (the default) preserves every observed resource that is not
-	// already in the desired state, except those excluded by Exclude or by the
+	// already in the desired state, except those excluded by ExcludeResources or by the
 	// preserveresources.fn.crossplane.io/preserve="false" annotation.
 	//
 	// "Annotated" inverts the logic: nothing is preserved unless the observed
@@ -54,7 +54,7 @@ type PreserveResources struct {
 	// +optional
 	Mode Mode `json:"mode,omitempty"`
 
-	// Exclude is a list of composition resource names that are never
+	// ExcludeResources is a list of composition resource names that are never
 	// preserved, regardless of Mode. These are the keys of the desired and
 	// observed resource maps, i.e. the composition resource names assigned by
 	// whichever function rendered the resource, not the metadata.name of the
@@ -62,7 +62,36 @@ type PreserveResources struct {
 	//
 	// +listType=set
 	// +optional
-	Exclude []string `json:"exclude,omitempty"`
+	ExcludeResources []string `json:"excludeResources,omitempty"`
+
+	// ExcludeAnnotations is a list of annotation keys that are not copied
+	// into a preserved resource. It does not affect which resources are
+	// preserved. Use it for annotations that another controller, such as a
+	// provider, writes and removes on its own. Copying them would make
+	// Crossplane apply them too, and could re-add one the controller has just
+	// removed.
+	//
+	// It extends, and cannot remove entries from, a built-in list of such
+	// annotations.
+	//
+	// It must not contain preserveresources.fn.crossplane.io/preserve or
+	// crossplane.io/external-name: these are always copied, and listing either
+	// is an error.
+	//
+	// +listType=set
+	// +kubebuilder:validation:XValidation:rule="!self.exists(k, k in ['preserveresources.fn.crossplane.io/preserve', 'crossplane.io/external-name'])",message="excludeAnnotations must not contain preserveresources.fn.crossplane.io/preserve or crossplane.io/external-name"
+	// +optional
+	ExcludeAnnotations []string `json:"excludeAnnotations,omitempty"`
+
+	// ExcludeLabels is a list of label keys that are not copied into a
+	// preserved resource. It does not affect which resources are preserved.
+	//
+	// It extends, and cannot remove entries from, a built-in list of such
+	// labels.
+	//
+	// +listType=set
+	// +optional
+	ExcludeLabels []string `json:"excludeLabels,omitempty"`
 
 	// IntendedResources tells the Function where to find the names of the
 	// composed resources that should exist for the current composite
@@ -113,7 +142,7 @@ type IntendedResources struct {
 	// +optional
 	Source IntendedResourcesSource `json:"source,omitempty"`
 
-	// Context configures the Context source. Only used when Source is
+	// Context configures the Context source. Only allowed when Source is
 	// Context. Optional: all of its fields have defaults.
 	//
 	// +optional

@@ -62,11 +62,11 @@ spec:
       functionRef:
         name: function-preserve-resources
       input:
-        apiVersion: preserveresources.fn.crossplane.io/v1beta1
+        apiVersion: preserveresources.fn.crossplane.io/v1alpha1
         kind: PreserveResources
         mode: All
         # Never preserve this one, no matter what it is annotated with.
-        exclude:
+        excludeResources:
           - transient-config
 
     - step: automatically-detect-ready-composed-resources

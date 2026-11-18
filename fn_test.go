@@ -6,7 +6,7 @@ import (
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/logging"
 	"github.com/google/go-cmp/cmp"
-	"github.com/teeverr/function-preserve-resources/input/v1beta1"
+	"github.com/teeverr/function-preserve-resources/input/v1alpha1"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/durationpb"
 
@@ -85,7 +85,7 @@ func TestRunFunction(t *testing.T) {
 			reason: "The Function should be a no-op when nothing has been observed yet.",
 			args: args{
 				req: &fnv1.RunFunctionRequest{
-					Input:    resource.MustStructObject(&v1beta1.PreserveResources{Mode: v1beta1.ModeAll}),
+					Input:    resource.MustStructObject(&v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}),
 					Observed: &fnv1.State{},
 					Desired:  &fnv1.State{},
 				},
@@ -103,7 +103,7 @@ func TestRunFunction(t *testing.T) {
 			reason: "An observed resource absent from the desired state should be copied into it.",
 			args: args{
 				req: &fnv1.RunFunctionRequest{
-					Input: resource.MustStructObject(&v1beta1.PreserveResources{Mode: v1beta1.ModeAll}),
+					Input: resource.MustStructObject(&v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}),
 					Observed: &fnv1.State{
 						Resources: map[string]*fnv1.Resource{
 							"bucket": {Resource: resource.MustStructJSON(observedBucket)},
@@ -132,10 +132,14 @@ func TestRunFunction(t *testing.T) {
 		//       This is the most important guarantee of the whole Function.
 		//
 		//   "SkipsExcludedByName"
-		//       Exclude: []string{"bucket"}. Assert desired stays empty.
+		//       ExcludeResources: []string{"bucket"}. Assert desired stays empty.
 		//
 		//   "SkipsOptedOutByAnnotation"
 		//       observedOptedOut in ModeAll. Assert desired stays empty.
+		//
+		//   "InvalidPreserveAnnotation"
+		//       Observed resource annotated preserve "yes". Assert a
+		//       SEVERITY_FATAL result and that desired is untouched.
 		//
 		//   "StripsServerPopulatedMetadata"
 		//       Arguably covered by the case above, but worth asserting

@@ -41,7 +41,7 @@ tidy:
 
 ## verify-generate: fail if generated files are out of date
 verify-generate: generate
-	git diff --exit-code input/v1beta1/zz_generated.deepcopy.go package/input
+	git diff --exit-code input/v1alpha1/zz_generated.deepcopy.go package/input
 
 ## reviewable: run every check CI runs; do this before opening a pull request
 reviewable: tidy verify-generate lint test

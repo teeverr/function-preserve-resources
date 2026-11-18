@@ -4,7 +4,7 @@ A [Crossplane composition function][functions] that copies already-created compo
 state back into the **desired** state, so that conditional rendering in earlier pipeline steps cannot accidentally
 delete them.
 
-> **Status: skeleton.** The plumbing, packaging and CI are complete; the
+> **Status: skeleton.** Request/response handling, packaging and CI are complete; the
 > decision and conversion logic is still `TODO`. See [Implementation
 > status](#implementation-status).
 
@@ -53,7 +53,7 @@ Append one step. No list to maintain, no template to copy.
   functionRef:
     name: function-preserve-resources
   input:
-    apiVersion: preserveresources.fn.crossplane.io/v1beta1
+    apiVersion: preserveresources.fn.crossplane.io/v1alpha1
     kind: PreserveResources
 
 - step: automatically-detect-ready-composed-resources
@@ -89,12 +89,65 @@ For resources you cannot or do not want to annotate:
 
 ```yaml
 input:
-  apiVersion: preserveresources.fn.crossplane.io/v1beta1
+  apiVersion: preserveresources.fn.crossplane.io/v1alpha1
   kind: PreserveResources
-  exclude:
+  excludeResources:
     - transient-config
     - some-other-resource
 ```
+
+### Not copying some annotations or labels
+
+A preserved resource keeps its labels and annotations, except keys that other controllers write and remove on their
+own. A built-in list covers the known ones (e.g. a provider's `crossplane.io/external-create-*` annotations). Add more
+keys if needed; this cannot remove built-in entries:
+
+```yaml
+input:
+  apiVersion: preserveresources.fn.crossplane.io/v1alpha1
+  kind: PreserveResources
+  excludeAnnotations:
+    - example.com/written-by-another-controller
+  excludeLabels: []
+```
+
+These lists only change what is copied into a preserved resource. They do not affect which resources are preserved.
+
+To exclude keys in every composition that uses this function, set them on the function's deployment with a
+`DeploymentRuntimeConfig`. Use the `EXCLUDE_ANNOTATIONS` and `EXCLUDE_LABELS` environment variables (comma-separated),
+or the `--exclude-annotation` and `--exclude-label` flags:
+
+```yaml
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: function-preserve-resources
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              env:
+                - name: EXCLUDE_ANNOTATIONS
+                  value: example.com/written-by-another-controller,example.com/another
+---
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-preserve-resources
+spec:
+  package: ghcr.io/teeverr/function-preserve-resources:v0.0.0
+  runtimeConfigRef:
+    name: function-preserve-resources
+```
+
+The built-in list, the global list and the step input's list are merged. Each can only add keys.
+
+`preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are always copied. Listing either in
+`excludeAnnotations` fails the step, and listing either in the global list stops the function at startup.
 
 ### Inverting the logic
 
@@ -104,7 +157,7 @@ preservation is the exception.
 
 ```yaml
 input:
-  apiVersion: preserveresources.fn.crossplane.io/v1beta1
+  apiVersion: preserveresources.fn.crossplane.io/v1alpha1
   kind: PreserveResources
   mode: Annotated
 ```
@@ -137,7 +190,7 @@ Then point the function at it. With the default key, `mode: Intended` is enough:
 
 ```yaml
 input:
-  apiVersion: preserveresources.fn.crossplane.io/v1beta1
+  apiVersion: preserveresources.fn.crossplane.io/v1alpha1
   kind: PreserveResources
   mode: Intended
 ```
@@ -146,7 +199,7 @@ The fully spelled-out equivalent:
 
 ```yaml
 input:
-  apiVersion: preserveresources.fn.crossplane.io/v1beta1
+  apiVersion: preserveresources.fn.crossplane.io/v1alpha1
   kind: PreserveResources
   mode: Intended
   intendedResources:
@@ -166,7 +219,9 @@ resources.
 | Field                             | Type                               | Default                                                  | Description                                                        |
 |-----------------------------------|------------------------------------|----------------------------------------------------------|--------------------------------------------------------------------|
 | `mode`                            | `All` \| `Annotated` \| `Intended` | `All`                                                    | Which observed resources are candidates for preservation.          |
-| `exclude`                         | `[]string`                         | `[]`                                                     | Composition resource names never preserved, regardless of mode.    |
+| `excludeResources`                | `[]string`                         | `[]`                                                     | Composition resource names never preserved, regardless of mode.    |
+| `excludeAnnotations`              | `[]string`                         | `[]`                                                     | Annotation keys not copied into preserved resources, in addition to the built-in list. Must not contain `preserveresources.fn.crossplane.io/preserve` or `crossplane.io/external-name`. |
+| `excludeLabels`                   | `[]string`                         | `[]`                                                     | Label keys not copied into preserved resources, in addition to the built-in list. |
 | `intendedResources`               | object                             | —                                                        | Only allowed with `mode: Intended`; optional, all fields defaulted. |
 | `intendedResources.source`        | `Context`                          | `Context`                                                | Where the list of intended names comes from.                       |
 | `intendedResources.context`       | object                             | —                                                        | Options for `source: Context`. Forbidden for other sources.        |
@@ -178,6 +233,8 @@ resources.
 |------------------------------------------------|----------------------|-----------------------------------------------------------------------------------------|
 | `preserveresources.fn.crossplane.io/preserve` | `"true"` / `"false"` | In `All`, `"false"` opts out. In `Annotated`, `"true"` opts in. Ignored in `Intended`. |
 
+Any other value (`"yes"`, `"True"`, `"1"`, `""`) fails the function step, so a typo never leads to a deletion.
+
 ## What gets preserved
 
 A preserved resource is rebuilt from the observed one rather than deep-copied, because observed objects carry
@@ -186,29 +243,43 @@ server-populated state that must not be echoed back as desired state.
 Kept:
 
 - `apiVersion`, `kind`
+- every other top-level field except `metadata` and `status`: `spec` for most kinds, but also e.g. `data` of a
+  ConfigMap or Secret, `rules` of a Role
 - `metadata.name`, `metadata.namespace`
-- `metadata.annotations["crossplane.io/external-name"]`
-- `spec`
+- `metadata.labels` and `metadata.annotations`, except the built-in, `excludeLabels` and `excludeAnnotations` keys
 
-Dropped: `status`, `metadata.uid`, `resourceVersion`, `generation`,
-`creationTimestamp`, `managedFields`, `ownerReferences`, and all other annotations and labels.
+Dropped: `status`, and the rest of `metadata`: `uid`, `resourceVersion`, `generation`, `creationTimestamp`,
+`managedFields`, `ownerReferences`, and so on.
 
-Readiness is left `Unspecified`, so `function-auto-ready` stays in charge.
+Labels and annotations are kept because Crossplane applies the desired state with server-side apply: a label or
+annotation the composition rendered and this function left out would be removed from the real object.
+
+Readiness is left `Unspecified`, so it is decided like for any other desired resource.
+
+## Related functions
+
+TODO: explain how this function differs from, and can be combined with, related approaches such as
+[function-deletion-protection](https://github.com/crossplane-contrib/function-deletion-protection) and `Usage`
+resources rendered directly in the composition.
 
 ## Implementation status
 
-| Component                                        | State                           |
-|--------------------------------------------------|---------------------------------|
-| `main.go` — CLI, gRPC serving, mTLS              | done                            |
-| `input/v1beta1` — input type, CRD codegen        | done                            |
-| `fn.go` — request/response plumbing, loop        | done                            |
-| `fn.go` — input validation                       | TODO                            |
-| `preserve.go` — `shouldPreserve`                 | TODO                            |
-| `preserve.go` — `buildPreservedResource`         | TODO                            |
-| `preserve.go` — `excluded`, `preserveAnnotation` | TODO                            |
-| `preserve.go` — `intendedResources`              | TODO                            |
-| `fn_test.go`, `preserve_test.go`                 | one case written, rest outlined |
-| Dockerfile, package, CI, Makefile                | done                            |
+| Component                                        | State                                   |
+|--------------------------------------------------|-----------------------------------------|
+| `main.go` — CLI, gRPC serving, mTLS              | done                                    |
+| `input/v1alpha1` — input type, CRD codegen       | done                                    |
+| `fn.go` — request/response handling, loop        | done                                    |
+| `fn.go` — input validation                       | done                                    |
+| `preserve.go` — `shouldPreserve`                 | done, one known bug (Intended mode)     |
+| `preserve.go` — `excluded`, `preserveAnnotation` | done                                    |
+| `preserve.go` — `intendedResources`              | done                                    |
+| `preserve.go` — `buildPreservedResource`         | TODO                                    |
+| `main.go` — global deny-list flags, wiring       | done                                    |
+| `preserve.go` — `union` (deny-list merge)        | TODO                                    |
+| `preserve_test.go`                               | done except `buildPreservedResource`    |
+| `fn_test.go`                                     | one case written, rest outlined         |
+| README — related functions                       | TODO                                    |
+| Dockerfile, package, CI, Makefile                | done                                    |
 
 Every `TODO(kirill)` carries notes on the decisions involved. Grep for them:
 
@@ -250,7 +321,7 @@ isolated one needs no network at all. Expected outcome once implemented:
 |--------------------|------------|---------------------------------------|
 | `bucket`           | yes        | nothing excludes it                   |
 | `policy`           | yes        | nothing excludes it                   |
-| `transient-config` | no         | listed in the composition's `exclude` |
+| `transient-config` | no         | listed in the composition's `excludeResources` |
 | `opted-out`        | no         | annotated `preserve: "false"`         |
 
 [functions]: https://docs.crossplane.io/latest/concepts/compositions/#use-composition-functions

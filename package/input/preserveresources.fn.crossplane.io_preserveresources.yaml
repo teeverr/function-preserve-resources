@@ -16,7 +16,7 @@ spec:
     singular: preserveresources
   scope: Namespaced
   versions:
-  - name: v1beta1
+  - name: v1alpha1
     schema:
       openAPIV3Schema:
         description: |-
@@ -41,9 +41,44 @@ spec:
               may reject unrecognized values.
               More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
             type: string
-          exclude:
+          excludeAnnotations:
             description: |-
-              Exclude is a list of composition resource names that are never
+              ExcludeAnnotations is a list of annotation keys that are not copied
+              into a preserved resource. It does not affect which resources are
+              preserved. Use it for annotations that another controller, such as a
+              provider, writes and removes on its own. Copying them would make
+              Crossplane apply them too, and could re-add one the controller has just
+              removed.
+
+              It extends, and cannot remove entries from, a built-in list of such
+              annotations.
+
+              It must not contain preserveresources.fn.crossplane.io/preserve or
+              crossplane.io/external-name: these are always copied, and listing either
+              is an error.
+            items:
+              type: string
+            type: array
+            x-kubernetes-list-type: set
+            x-kubernetes-validations:
+            - message: excludeAnnotations must not contain preserveresources.fn.crossplane.io/preserve
+                or crossplane.io/external-name
+              rule: '!self.exists(k, k in [''preserveresources.fn.crossplane.io/preserve'',
+                ''crossplane.io/external-name''])'
+          excludeLabels:
+            description: |-
+              ExcludeLabels is a list of label keys that are not copied into a
+              preserved resource. It does not affect which resources are preserved.
+
+              It extends, and cannot remove entries from, a built-in list of such
+              labels.
+            items:
+              type: string
+            type: array
+            x-kubernetes-list-type: set
+          excludeResources:
+            description: |-
+              ExcludeResources is a list of composition resource names that are never
               preserved, regardless of Mode. These are the keys of the desired and
               observed resource maps, i.e. the composition resource names assigned by
               whichever function rendered the resource, not the metadata.name of the
@@ -61,7 +96,7 @@ spec:
             properties:
               context:
                 description: |-
-                  Context configures the Context source. Only used when Source is
+                  Context configures the Context source. Only allowed when Source is
                   Context. Optional: all of its fields have defaults.
                 properties:
                   key:
@@ -103,7 +138,7 @@ spec:
               preservation.
 
               "All" (the default) preserves every observed resource that is not
-              already in the desired state, except those excluded by Exclude or by the
+              already in the desired state, except those excluded by ExcludeResources or by the
               preserveresources.fn.crossplane.io/preserve="false" annotation.
 
               "Annotated" inverts the logic: nothing is preserved unless the observed
