@@ -233,63 +233,193 @@ func TestExcluded(t *testing.T) {
 	}
 }
 
+// fromJSON returns a composed resource parsed from JSON, with the same value
+// types (e.g. int64 for integers) as resources decoded from a request.
+func fromJSON(t *testing.T, j string) *composed.Unstructured {
+	t.Helper()
+	r := composed.New()
+	if err := r.UnmarshalJSON([]byte(j)); err != nil {
+		t.Fatalf("cannot parse %s: %v", j, err)
+	}
+	return r
+}
+
 func TestBuildPreservedResource(t *testing.T) {
+	defaults := excludedKeys{annotations: union(builtinExcludeAnnotations), labels: union(builtinExcludeLabels)}
+
 	cases := map[string]struct {
-		reason  string
-		o       resource.ObservedComposed
-		ex      excludedKeys
-		want    *resource.DesiredComposed
-		wantErr bool
+		reason string
+		o      string
+		ex     excludedKeys
+		want   string
 	}{
-		// TODO(kirill): cover at minimum (see design.md, decision 2):
-		//
-		//   "StripsServerState"
-		//       uid, resourceVersion, generation, creationTimestamp,
-		//       managedFields, ownerReferences and status must all be gone.
-		//
-		//   "CopiesSpec"
-		//       spec is copied unchanged.
-		//
-		//   "CopiesTopLevelFieldsWithoutSpec"
-		//       e.g. a ConfigMap's data or a Role's rules.
-		//
-		//   "KeepsLabelsAndAnnotations"
-		//       including crossplane.io/external-name and the preserve
-		//       annotation itself.
-		//
-		//   "DropsBuiltInAnnotations"
-		//       crossplane.io/external-create-pending/-succeeded/-failed and
-		//       kubectl.kubernetes.io/last-applied-configuration.
-		//
-		//   "DropsExcludedAnnotationsAndLabels"
-		//       keys in ex.annotations and ex.labels. Build ex with union, or
-		//       by hand; the merging itself is covered by TestUnion.
-		//
-		//   "NoEmptyMetadataMaps"
-		//       no labels or annotations map when nothing is left to copy.
-		//
-		//   "KeepsNamespace"
-		//       namespaced resources keep metadata.namespace.
-		//
-		//   "DeepCopies"
-		//       mutating the result does not change the observed resource.
-		//
-		//   "LeavesReadyUnspecified"
-		//       readiness is decided like for any other desired resource.
+		"ManagedResource": {
+			reason: "Server-populated metadata and status are dropped; the rest is kept, including external-name and the preserve annotation.",
+			o: `{
+				"apiVersion": "s3.aws.upbound.io/v1beta1",
+				"kind": "Bucket",
+				"metadata": {
+					"name": "cool-bucket",
+					"uid": "9f7a2c1e-0000-0000-0000-000000000000",
+					"resourceVersion": "12345",
+					"generation": 3,
+					"creationTimestamp": "2026-01-01T00:00:00Z",
+					"managedFields": [{"manager": "apiextensions.crossplane.io/composed/abc", "operation": "Apply"}],
+					"ownerReferences": [{"apiVersion": "example.crossplane.io/v1", "kind": "XR", "name": "xr", "uid": "1"}],
+					"labels": {"team": "a"},
+					"annotations": {
+						"crossplane.io/external-name": "cool-bucket-abc123",
+						"preserveresources.fn.crossplane.io/preserve": "true"
+					}
+				},
+				"spec": {"forProvider": {"region": "eu-central-1", "tags": {"a": "b"}}},
+				"status": {"atProvider": {"arn": "arn:aws:s3:::cool-bucket-abc123"}}
+			}`,
+			ex: defaults,
+			want: `{
+				"apiVersion": "s3.aws.upbound.io/v1beta1",
+				"kind": "Bucket",
+				"metadata": {
+					"name": "cool-bucket",
+					"labels": {"team": "a"},
+					"annotations": {
+						"crossplane.io/external-name": "cool-bucket-abc123",
+						"preserveresources.fn.crossplane.io/preserve": "true"
+					}
+				},
+				"spec": {"forProvider": {"region": "eu-central-1", "tags": {"a": "b"}}}
+			}`,
+		},
+		"ConfigMapWithoutSpec": {
+			reason: "Top-level fields other than spec are copied, and namespaced resources keep their namespace.",
+			o: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {"name": "cm", "namespace": "ns", "uid": "1"},
+				"data": {"endpoint": "https://example.com"},
+				"binaryData": {"blob": "AAE="},
+				"immutable": true
+			}`,
+			ex: defaults,
+			want: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {"name": "cm", "namespace": "ns"},
+				"data": {"endpoint": "https://example.com"},
+				"binaryData": {"blob": "AAE="},
+				"immutable": true
+			}`,
+		},
+		"RoleRules": {
+			reason: "List-valued top-level fields such as a Role's rules are copied.",
+			o: `{
+				"apiVersion": "rbac.authorization.k8s.io/v1",
+				"kind": "Role",
+				"metadata": {"name": "r", "namespace": "ns"},
+				"rules": [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]
+			}`,
+			ex: defaults,
+			want: `{
+				"apiVersion": "rbac.authorization.k8s.io/v1",
+				"kind": "Role",
+				"metadata": {"name": "r", "namespace": "ns"},
+				"rules": [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]
+			}`,
+		},
+		"DropsBuiltInAnnotations": {
+			reason: "Annotations other controllers manage, such as a provider's external-create-*, are not copied.",
+			o: `{
+				"apiVersion": "s3.aws.upbound.io/v1beta1",
+				"kind": "Bucket",
+				"metadata": {"name": "b", "annotations": {
+					"crossplane.io/external-name": "b",
+					"crossplane.io/external-create-pending": "2026-01-01T00:00:00Z",
+					"crossplane.io/external-create-succeeded": "2026-01-01T00:00:00Z",
+					"crossplane.io/external-create-failed": "2026-01-01T00:00:00Z",
+					"kubectl.kubernetes.io/last-applied-configuration": "{}"
+				}},
+				"spec": {}
+			}`,
+			ex: defaults,
+			want: `{
+				"apiVersion": "s3.aws.upbound.io/v1beta1",
+				"kind": "Bucket",
+				"metadata": {"name": "b", "annotations": {"crossplane.io/external-name": "b"}},
+				"spec": {}
+			}`,
+		},
+		"DropsExcludedAnnotationsAndLabels": {
+			reason: "Keys in the merged deny-lists are not copied; the others are.",
+			o: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {
+					"name": "cm",
+					"labels": {"keep": "1", "drop": "1"},
+					"annotations": {"example.com/keep": "1", "example.com/drop": "1"}
+				}
+			}`,
+			ex: excludedKeys{
+				annotations: union(builtinExcludeAnnotations, []string{"example.com/drop"}),
+				labels:      union(builtinExcludeLabels, []string{"drop"}),
+			},
+			want: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {"name": "cm", "labels": {"keep": "1"}, "annotations": {"example.com/keep": "1"}}
+			}`,
+		},
+		"NoEmptyMetadataMaps": {
+			reason: "Labels or annotations that end up empty are omitted, not written as {}.",
+			o: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {
+					"name": "cm",
+					"labels": {"drop": "1"},
+					"annotations": {"crossplane.io/external-create-pending": "2026-01-01T00:00:00Z"}
+				}
+			}`,
+			ex: excludedKeys{annotations: union(builtinExcludeAnnotations), labels: union([]string{"drop"})},
+			want: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {"name": "cm"}
+			}`,
+		},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			t.Skip("TODO(kirill): remove once buildPreservedResource is implemented")
+			o := resource.ObservedComposed{Resource: fromJSON(t, tc.o)}
+			// Ready stays the zero value, which the SDK sends as READY_UNSPECIFIED.
+			want := &resource.DesiredComposed{Resource: fromJSON(t, tc.want)}
 
-			got, err := buildPreservedResource(tc.o, tc.ex)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("%s\nbuildPreservedResource(...): unexpected error state: %v", tc.reason, err)
-			}
-			if diff := cmp.Diff(tc.want, got); diff != "" {
+			got := buildPreservedResource(o, tc.ex)
+			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("%s\nbuildPreservedResource(...): -want, +got:\n%s", tc.reason, diff)
 			}
 		})
+	}
+}
+
+func TestBuildPreservedResourceDeepCopies(t *testing.T) {
+	o := resource.ObservedComposed{Resource: fromJSON(t, `{
+		"apiVersion": "v1",
+		"kind": "ConfigMap",
+		"metadata": {"name": "cm", "labels": {"a": "1"}},
+		"data": {"key": "observed"}
+	}`)}
+	before := o.Resource.DeepCopy()
+
+	got := buildPreservedResource(o, excludedKeys{})
+	if err := got.Resource.SetString("data.key", "changed"); err != nil {
+		t.Fatalf("cannot change preserved resource: %v", err)
+	}
+	got.Resource.SetLabels(map[string]string{"a": "changed"})
+
+	if diff := cmp.Diff(before.Object, o.Resource.Object); diff != "" {
+		t.Errorf("changing the preserved resource must not change the observed one: -before, +after:\n%s", diff)
 	}
 }
 
@@ -318,15 +448,15 @@ func TestUnion(t *testing.T) {
 			layers: [][]string{{"example.com/a"}, {"example.com/a", "example.com/b"}},
 			want:   map[string]struct{}{"example.com/a": {}, "example.com/b": {}},
 		},
-		// TODO(kirill): pin down empty keys once decided, e.g.
-		//
-		//   "EmptyKey"  {{"example.com/a", ""}} -> {"example.com/a"}
+		"EmptyKeysSkipped": {
+			reason: "Empty keys, e.g. from a trailing comma in EXCLUDE_ANNOTATIONS, are skipped.",
+			layers: [][]string{{"example.com/a", ""}, {""}},
+			want:   map[string]struct{}{"example.com/a": {}},
+		},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			t.Skip("TODO(kirill): remove once union is implemented")
-
 			got := union(tc.layers...)
 			if got == nil {
 				t.Fatalf("%s\nunion(...): want a non-nil map", tc.reason)

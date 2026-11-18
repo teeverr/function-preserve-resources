@@ -3,10 +3,10 @@ package main
 import (
 	"slices"
 
-	"github.com/crossplane/crossplane-runtime/v2/pkg/fieldpath"
 	"github.com/crossplane/function-sdk-go/errors"
 	"github.com/crossplane/function-sdk-go/request"
 	"github.com/teeverr/function-preserve-resources/input/v1alpha1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	fnv1 "github.com/crossplane/function-sdk-go/proto/v1"
 	"github.com/crossplane/function-sdk-go/resource"
@@ -44,27 +44,38 @@ func shouldPreserve(name resource.Name, o resource.ObservedComposed, desired map
 		return false, nil
 	}
 
-	// 3. In this mode the intended list is the only source of truth; the
-	// annotation is not even read.
-	if in.Mode == v1alpha1.ModeIntended {
+	// 3.–5. The mode decides. Intended never reads the annotation: it comes
+	// from observed state and would keep a retired resource alive forever.
+	// All and Annotated let the annotation win when present.
+	switch mode := in.Mode; mode {
+	case v1alpha1.ModeIntended:
 		_, ok := intended[name]
 		return ok, nil
-	}
-
-	// 4. and 5. The annotation decides when present; otherwise the mode does.
-
-	found, value, err := preserveAnnotation(o)
-	if err != nil {
-		return false, err
-	}
-	switch mode := in.Mode; mode {
 	case v1alpha1.ModeAll:
-		return !found || value, nil
+		value, found, err := preserveAnnotation(o)
+		return err == nil && (!found || value), err
 	case v1alpha1.ModeAnnotated:
-		return found && value, nil
+		value, found, err := preserveAnnotation(o)
+		return err == nil && found && value, err
 	default:
 		return false, errors.Errorf("unknown mode %q; must be one of %q", mode, v1alpha1.Modes)
 	}
+}
+
+// withoutKeys returns m without the keys in exclude, or nil if nothing is left,
+// so that no empty labels/annotations map is written.
+func withoutKeys(m map[string]string, exclude map[string]struct{}) map[string]string {
+	var out map[string]string
+	for k, v := range m {
+		if _, ok := exclude[k]; ok {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(m))
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // buildPreservedResource converts an observed composed resource into a desired
@@ -92,50 +103,39 @@ func shouldPreserve(name resource.Name, o resource.ObservedComposed, desired map
 //	metadata.annotations except keys in ex.annotations
 //
 // Everything else in metadata (uid, resourceVersion, generation,
-// creationTimestamp, managedFields, ownerReferences, ...) is dropped.
+// creationTimestamp, managedFields, ownerReferences, ...) and status are
+// dropped. ex is the merged deny-list, see union.
 //
-// TODO(kirill): implement.
-//
-// ex is already merged (built-in, global flags, step input; see union), so
-// only look keys up in it.
-//
-// Think about:
-//   - Deep-copy the copied values (runtime.DeepCopyJSONValue) instead of
-//     sharing the nested maps of the observed object.
-//   - Do not set an annotation or label map that ends up empty, and never
-//     write crossplane.io/external-name with an empty value when the observed
-//     resource has none.
-//   - Leave DesiredComposed.Ready as the zero value (ReadyUnspecified), so
-//     readiness is decided like for any other desired resource.
-func buildPreservedResource(o resource.ObservedComposed, ex excludedKeys) (*resource.DesiredComposed, error) {
+// Copied values are deep copies, so the result shares no maps with o. Labels
+// or annotations that end up empty are omitted rather than written as {}.
+// Ready is left as the zero value, which is sent as READY_UNSPECIFIED, so
+// readiness is decided like for any other desired resource.
+func buildPreservedResource(o resource.ObservedComposed, ex excludedKeys) *resource.DesiredComposed {
 	cd := resource.NewDesiredComposed()
 
-	// TODO(kirill): populate cd.Resource from o.Resource, for example:
-	//
-	cd.Resource.SetAPIVersion(o.Resource.GetAPIVersion())
-	cd.Resource.SetKind(o.Resource.GetKind())
-	cd.Resource.SetName(o.Resource.GetName())
-	cd.Resource.SetNamespace(o.Resource.GetNamespace())
-	cd.Resource.SetAnnotations(map[string]string{
-		annotationKeyExternalName: o.Resource.GetAnnotations()[annotationKeyExternalName],
-	})
-	//	... then copy "spec"
-	o.Resource.Get
-	if spec, ok := o.Resource.Object["spec"]; ok {
-		paved, err := fieldpath.Pave(cd.Resource.Object).SetValue("spec", spec)
+	// Every top-level field except metadata and status: apiVersion, kind,
+	// spec, and also data/binaryData/type, rules, subjects/roleRef, ...
+	for k, v := range o.Resource.Object {
+		if k == "metadata" || k == "status" {
+			continue
+		}
+		cd.Resource.Object[k] = runtime.DeepCopyJSONValue(v)
 	}
 
-	_ = o
-	_ = ex
-	_ = annotationKeyExternalName
+	cd.Resource.SetName(o.Resource.GetName())
+	cd.Resource.SetNamespace(o.Resource.GetNamespace()) // "" for cluster-scoped: no field is set
+	cd.Resource.SetLabels(withoutKeys(o.Resource.GetLabels(), ex.labels))
+	cd.Resource.SetAnnotations(withoutKeys(o.Resource.GetAnnotations(), ex.annotations))
 
-	return cd, nil
+	return cd
 }
 
 // builtinExcludeAnnotations are annotation keys that other controllers write
 // and remove on their own. Copying them would make Crossplane co-own them and
 // could re-apply them after the owning controller removed them. See design.md,
 // decision 2.
+//
+//nolint:gochecknoglobals // effectively a constant; Go has no const slices.
 var builtinExcludeAnnotations = []string{
 	"crossplane.io/external-create-pending",
 	"crossplane.io/external-create-succeeded",
@@ -144,6 +144,8 @@ var builtinExcludeAnnotations = []string{
 }
 
 // builtinExcludeLabels are label keys never copied. None are known yet.
+//
+//nolint:gochecknoglobals // effectively a constant; Go has no const slices.
 var builtinExcludeLabels []string
 
 // excludedKeys holds the merged label and annotation keys that are never
@@ -154,21 +156,27 @@ type excludedKeys struct {
 }
 
 // union merges the deny-list layers (built-in, global flags, step input) into
-// one set. A layer can only add keys, never remove one.
+// one set. A layer can only add keys, never remove one. Nil and empty layers
+// add nothing, and the result is never nil.
 //
-// TODO(kirill): implement.
+// A key in several layers appears once. This is not an error: the layers are
+// owned by different people (function maintainers, platform team, composition
+// author), who cannot see or change each other's lists. Adding a key globally
+// must never break a composition that already lists it.
 //
-// Think about:
-//   - Nil and empty layers are fine and add nothing.
-//   - A key in several layers appears once.
-//   - Empty keys: a trailing comma in EXCLUDE_ANNOTATIONS yields "". Skip
-//     them, or reject them at startup in main.go? The step input never has
-//     them if Validate checks for it (it does not yet).
-//   - Always return a non-nil map, so callers can look keys up without a nil
-//     check (a lookup in a nil map works too, but tests are clearer).
+// Empty keys are skipped: a trailing comma in EXCLUDE_ANNOTATIONS yields "",
+// and no label or annotation has an empty key.
 func union(layers ...[]string) map[string]struct{} {
-	_ = layers
-	return nil
+	set := make(map[string]struct{})
+	for _, layer := range layers {
+		for _, k := range layer {
+			if k == "" {
+				continue
+			}
+			set[k] = struct{}{}
+		}
+	}
+	return set
 }
 
 // excluded reports whether name appears in in.ExcludeResources.
@@ -199,7 +207,8 @@ func excluded(name resource.Name, in *v1alpha1.PreserveResources) bool {
 // A missing key is an error, never "nothing intended": that would let
 // Crossplane delete every gated resource. A value that is not a list, or a
 // list with an empty element, is an error too. An empty list is valid and
-// means nothing is intended. Duplicate names are ignored.
+// means nothing is intended. Duplicate names are ignored. An unknown Source is
+// an error; Validate rejects it first.
 func intendedResources(req *fnv1.RunFunctionRequest, in *v1alpha1.PreserveResources) (map[resource.Name]struct{}, error) {
 	if in.Mode != v1alpha1.ModeIntended {
 		return nil, nil
@@ -228,7 +237,7 @@ func intendedResources(req *fnv1.RunFunctionRequest, in *v1alpha1.PreserveResour
 
 		return intended, nil
 	}
-	return nil, errors.Errorf("unknown intended resources source %q, ", in.IntendedResources.Source)
+	return nil, errors.Errorf("unknown intended resources source %q", in.IntendedResources.Source)
 }
 
 // preserveAnnotation reads the preserveresources.fn.crossplane.io/preserve
@@ -252,7 +261,6 @@ func preserveAnnotation(o resource.ObservedComposed) (value, found bool, err err
 			return false, true, nil
 		default:
 			return false, true, errors.Errorf("invalid preserve annotation value %q; must be \"true\" or \"false\"", v)
-
 		}
 	}
 

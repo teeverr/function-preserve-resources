@@ -69,6 +69,11 @@ then be re-applied after that controller removed it. For `external-create-pendin
 
 **Why layers only add:** a mistake in one composition must not be able to remove a safety entry.
 
+**Overlap between layers is not an error.** The same key may appear in several layers; the merged list contains it
+once. The layers are owned by different people, and a composition author usually cannot see or change the function's
+global configuration, so adding a key globally must never break a composition that already lists it. Duplicates
+*within* one step-input list are still an error, because they are within the author's control.
+
 **Protected annotations:** `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` cannot be
 excluded. Without the first, server-side apply removes it and `Annotated` mode stops preserving the resource; without
 the second, a provider can lose track of the external resource and create a duplicate. Excluding them is an error, in
@@ -183,3 +188,4 @@ users from depending on undocumented spellings. This follows decision 6: fail lo
 | 2026-11-15 | Kirill Sushkov | Replaced `intendedResources.contextKey` with the `source` + `context.key` union. Made `intendedResources` optional with `mode: Intended`. Moved defaulting and validation into `input/v1alpha1` with aggregated errors. |
 | 2026-11-18 | Kirill Sushkov | An invalid `preserve` annotation value is a fatal error; only `"true"` and `"false"` are valid. |
 | 2026-11-18 | Kirill Sushkov | Input API version `v1beta1` → `v1alpha1` while the contract settles. `exclude` → `excludeResources`; added `excludeAnnotations` and `excludeLabels`. Decision 2: copy all top-level fields except `metadata`/`status`, and labels/annotations minus a layered deny-list, because of server-side apply. |
+| 2026-11-18 | Kirill Sushkov | Global deny-lists via `--exclude-annotation`/`EXCLUDE_ANNOTATIONS` and `--exclude-label`/`EXCLUDE_LABELS`. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are protected and cannot be excluded. Decision 7: the input CRD keeps CEL rules mirroring `Validate`, for `crossplane beta validate`. |

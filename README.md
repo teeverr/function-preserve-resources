@@ -4,8 +4,7 @@ A [Crossplane composition function][functions] that copies already-created compo
 state back into the **desired** state, so that conditional rendering in earlier pipeline steps cannot accidentally
 delete them.
 
-> **Status: skeleton.** Request/response handling, packaging and CI are complete; the
-> decision and conversion logic is still `TODO`. See [Implementation
+> **Status: alpha, not released.** The `v1alpha1` input may still change. See [Implementation
 > status](#implementation-status).
 
 Design decisions and their reasons are recorded in [design.md](design.md).
@@ -235,6 +234,31 @@ resources.
 
 Any other value (`"yes"`, `"True"`, `"1"`, `""`) fails the function step, so a typo never leads to a deletion.
 
+### Function flags
+
+Set them as container args or environment variables through a `DeploymentRuntimeConfig` referenced by the
+`Function`'s `spec.runtimeConfigRef` (see [Not copying some annotations or labels](#not-copying-some-annotations-or-labels)).
+
+| Flag                      | Environment variable    | Default | Description                                                                     |
+|---------------------------|-------------------------|---------|---------------------------------------------------------------------------------|
+| `-d`, `--debug`           | —                       | `false` | Emit debug logs.                                                                |
+| `--network`               | —                       | `tcp`   | Network to listen on for gRPC.                                                  |
+| `--address`               | —                       | `:9443` | Address to listen on for gRPC.                                                  |
+| `--tls-certs-dir`         | `TLS_SERVER_CERTS_DIR`  | —       | Server certs and CA for mTLS. Set by Crossplane.                                |
+| `--insecure`              | —                       | `false` | Run without mTLS; `--tls-certs-dir` is ignored. For local development only.     |
+| `--max-recv-message-size` | `MAX_RECV_MESSAGE_SIZE` | `4`     | Maximum size of received messages, in MB.                                       |
+| `--exclude-annotation`    | `EXCLUDE_ANNOTATIONS`   | —       | Annotation keys never copied, added to the built-in list. Repeatable or comma-separated. Must not contain protected keys; the function refuses to start. |
+| `--exclude-label`         | `EXCLUDE_LABELS`        | —       | Label keys never copied, added to the built-in list. Repeatable or comma-separated. |
+
+### Validating inputs before deploying
+
+The input CRD in `package/input/` is never installed, and the function validates its input at runtime. The CRD mirrors
+the same checks as enums and CEL rules, so `crossplane beta validate` can catch mistakes in CI:
+
+```shell
+crossplane beta validate package/input/ path/to/composition.yaml
+```
+
 ## What gets preserved
 
 A preserved resource is rebuilt from the observed one rather than deep-copied, because observed objects carry
@@ -246,7 +270,12 @@ Kept:
 - every other top-level field except `metadata` and `status`: `spec` for most kinds, but also e.g. `data` of a
   ConfigMap or Secret, `rules` of a Role
 - `metadata.name`, `metadata.namespace`
-- `metadata.labels` and `metadata.annotations`, except the built-in, `excludeLabels` and `excludeAnnotations` keys
+- `metadata.labels` and `metadata.annotations`, except keys on the deny-lists: built-in, global (function flags) and
+  step input (`excludeLabels`, `excludeAnnotations`)
+
+The built-in annotation deny-list is `crossplane.io/external-create-pending`, `crossplane.io/external-create-succeeded`,
+`crossplane.io/external-create-failed` and `kubectl.kubernetes.io/last-applied-configuration`. There are no built-in
+labels. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are always copied.
 
 Dropped: `status`, and the rest of `metadata`: `uid`, `resourceVersion`, `generation`, `creationTimestamp`,
 `managedFields`, `ownerReferences`, and so on.
@@ -270,18 +299,18 @@ resources rendered directly in the composition.
 | `input/v1alpha1` — input type, CRD codegen       | done                                    |
 | `fn.go` — request/response handling, loop        | done                                    |
 | `fn.go` — input validation                       | done                                    |
-| `preserve.go` — `shouldPreserve`                 | done, one known bug (Intended mode)     |
+| `preserve.go` — `shouldPreserve`                 | done                                    |
 | `preserve.go` — `excluded`, `preserveAnnotation` | done                                    |
 | `preserve.go` — `intendedResources`              | done                                    |
-| `preserve.go` — `buildPreservedResource`         | TODO                                    |
+| `preserve.go` — `buildPreservedResource`         | done                                    |
 | `main.go` — global deny-list flags, wiring       | done                                    |
-| `preserve.go` — `union` (deny-list merge)        | TODO                                    |
-| `preserve_test.go`                               | done except `buildPreservedResource`    |
-| `fn_test.go`                                     | one case written, rest outlined         |
+| `preserve.go` — `union` (deny-list merge)        | done                                    |
+| `preserve_test.go`                               | done                                    |
+| `fn_test.go`                                     | done                                    |
 | README — related functions                       | TODO                                    |
 | Dockerfile, package, CI, Makefile                | done                                    |
 
-Every `TODO(kirill)` carries notes on the decisions involved. Grep for them:
+The remaining `TODO(kirill)` comments are open decisions, each with notes. Grep for them:
 
 ```shell
 grep -rn "TODO(kirill)" .

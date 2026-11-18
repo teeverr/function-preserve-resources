@@ -1,6 +1,6 @@
 # Observed composed resources for the preserve-only example.
 #
-# Expected outcome once the TODOs are implemented:
+# Expected outcome (make render-isolated):
 #
 #   bucket            -> preserved   (nothing excludes it)
 #   policy            -> preserved   (nothing excludes it)

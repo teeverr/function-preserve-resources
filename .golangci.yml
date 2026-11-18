@@ -69,8 +69,8 @@ linters:
 
   settings:
     godox:
-      # This is a skeleton and is intentionally full of TODOs. Once the
-      # Function is implemented, drop this setting so stale TODOs get flagged.
+      # Only FIXME fails the build; TODO(owner) marks tracked open decisions.
+      # Drop this setting once no TODOs are left, so new ones get flagged.
       keywords:
         - FIXME
 
@@ -80,12 +80,6 @@ linters:
       - path: zz_generated\..*\.go
         linters:
           - all
-      # Placeholder helpers are not called from anywhere yet. Remove this
-      # exclusion once the TODOs in preserve.go are implemented.
-      - path: preserve\.go
-        linters:
-          - unparam
-          - dogsled
       # Tests may be long and repetitive; table tests are the point.
       - path: _test\.go
         linters:

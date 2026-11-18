@@ -25,11 +25,6 @@ const (
 	// In ModeIntended, the annotation is ignored: it is read from observed
 	// state, so it would keep a retired resource alive forever.
 	annotationKeyPreserve = v1alpha1.AnnotationKeyPreserve
-
-	// annotationKeyExternalName is the Crossplane external-name annotation. It
-	// records the identity of the external resource and must survive
-	// preservation, otherwise the provider may create a duplicate.
-	annotationKeyExternalName = "crossplane.io/external-name"
 )
 
 // Function preserves observed composed resources in the desired state.
@@ -101,9 +96,6 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 
 	preserved := 0
 	for name, o := range observed {
-		// TODO(kirill): consider whether an observed resource with no
-		// apiVersion/kind (i.e. one Crossplane has not created yet) should be
-		// skipped defensively.
 		preserve, err := shouldPreserve(name, o, desired, intended, in)
 		if err != nil {
 			response.Fatal(rsp, errors.Wrapf(err, "cannot decide whether to preserve resource %q", name))
@@ -113,11 +105,7 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 			continue
 		}
 
-		cd, err := buildPreservedResource(o, ex)
-		if err != nil {
-			response.Fatal(rsp, errors.Wrapf(err, "cannot build preserved resource %q", name))
-			return rsp, nil
-		}
+		cd := buildPreservedResource(o, ex)
 
 		desired[name] = cd
 		preserved++
@@ -136,7 +124,7 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 	//   response.Normalf(rsp, "Preserved %d resource(s)", preserved)
 	//
 	// Be careful: this produces an event on every reconcile, which is noisy.
-	// Maybe only emit when preserved > 0.
+	// Maybe only emit when preserved > 0
 
 	f.log.Debug("Successfully preserved resources", "count", preserved, "desired", len(desired))
 
