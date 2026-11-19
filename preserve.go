@@ -19,11 +19,19 @@ type decision string
 const (
 	decisionPreserved   decision = "preserved"    // copied into the desired state
 	decisionDesired     decision = "desired"      // an earlier step rendered it
+	decisionDeleting    decision = "deleting"     // the composite or the resource is being deleted
 	decisionExcluded    decision = "excluded"     // listed in excludeResources
 	decisionOptedOut    decision = "opted_out"    // annotated preserve: "false"
 	decisionNotOptedIn  decision = "not_opted_in" // ModeAnnotated without preserve: "true"
 	decisionNotIntended decision = "not_intended" // ModeIntended, not in the intended list
 )
+
+// compositeDeleting reports whether the observed composite has a deletion
+// timestamp.
+func compositeDeleting(req *fnv1.RunFunctionRequest) bool {
+	md := req.GetObserved().GetComposite().GetResource().GetFields()["metadata"].GetStructValue().GetFields()
+	return md["deletionTimestamp"].GetStringValue() != ""
+}
 
 // decide reports whether the observed composed resource named name should be
 // copied into the desired state, and why. Only decisionPreserved copies it.
@@ -32,33 +40,44 @@ const (
 //
 //  1. already desired  -> desired. Earlier pipeline steps always win, so this
 //     Function is safe to append to any pipeline.
-//  2. in in.ExcludeResources -> excluded. An unconditional opt-out that does
+//  2. the composite or the resource has a deletion timestamp -> deleting.
+//     Preserving would fight the deletion: with the alpha
+//     EnableAlphaFunctionControlledDeletion feature, Crossplane runs the
+//     pipeline while the composite is being deleted and deletes composed
+//     resources in the order the pipeline drops them.
+//  3. in in.ExcludeResources -> excluded. An unconditional opt-out that does
 //     not require touching the resource itself. It wins over an annotation
 //     of "true".
-//  3. ModeIntended     -> preserved if name is in intended, else
+//  4. ModeIntended     -> preserved if name is in intended, else
 //     not_intended. The annotation is ignored: it is read from observed state
 //     and never goes away, so it cannot express "this resource was retired".
-//  4. annotated "false" -> opted_out (ModeAll, ModeAnnotated).
-//  5. otherwise        -> preserved in ModeAll, and in ModeAnnotated only if
+//  5. annotated "false" -> opted_out (ModeAll, ModeAnnotated).
+//  6. otherwise        -> preserved in ModeAll, and in ModeAnnotated only if
 //     annotated "true", else not_opted_in.
 //
+// xrDeleting reports whether the observed composite has a deletion timestamp.
 // intended is the set returned by intendedResources. It is nil unless Mode is
 // ModeIntended.
 //
 // It returns an error if the preserve annotation has an invalid value, see
 // preserveAnnotation, or if Mode is unknown.
-func decide(name resource.Name, o resource.ObservedComposed, desired map[resource.Name]*resource.DesiredComposed, intended map[resource.Name]struct{}, in *v1alpha1.PreserveResources) (decision, error) {
+func decide(name resource.Name, o resource.ObservedComposed, desired map[resource.Name]*resource.DesiredComposed, xrDeleting bool, intended map[resource.Name]struct{}, in *v1alpha1.PreserveResources) (decision, error) {
 	// 1. Never override what an earlier pipeline step asked for.
 	if _, ok := desired[name]; ok {
 		return decisionDesired, nil
 	}
 
-	// 2. Explicit exclusion by name.
+	// 2. Never resurrect something that is going away.
+	if xrDeleting || o.Resource.GetDeletionTimestamp() != nil {
+		return decisionDeleting, nil
+	}
+
+	// 3. Explicit exclusion by name.
 	if excluded(name, in) {
 		return decisionExcluded, nil
 	}
 
-	// 3.–5. The mode decides. Intended never reads the annotation: it comes
+	// 4.–6. The mode decides. Intended never reads the annotation: it comes
 	// from observed state and would keep a retired resource alive forever.
 	// All and Annotated let the annotation win when present.
 	switch mode := in.Mode; mode {

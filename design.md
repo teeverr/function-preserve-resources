@@ -95,11 +95,18 @@ the step input and in the global flags, rather than silently ignored.
 Precedence in `decide` (first match wins). Each outcome is a `decision`, also used as a metric label (decision 9):
 
 1. Already desired: `desired`.
-2. In `excludeResources`: `excluded`. Applies in every mode.
-3. `Intended` mode: `preserved` if the resource is in the intended list, otherwise `not_intended`. The annotation is
+2. The XR or the resource has a `deletionTimestamp`: `deleting`. See below.
+3. In `excludeResources`: `excluded`. Applies in every mode.
+4. `Intended` mode: `preserved` if the resource is in the intended list, otherwise `not_intended`. The annotation is
    ignored.
-4. Annotation present: `"true"` is `preserved`, `"false"` is `opted_out`.
-5. Otherwise: `preserved` in `All`, `not_opted_in` in `Annotated`.
+5. Annotation present: `"true"` is `preserved`, `"false"` is `opted_out`.
+6. Otherwise: `preserved` in `All`, `not_opted_in` in `Annotated`.
+
+**Why nothing is preserved while deleting:** with the alpha `EnableAlphaFunctionControlledDeletion` feature
+(Crossplane v2.5), a composition can set `deletionPolicy: Pipeline`. Crossplane then runs the pipeline while the XR is
+being deleted, until the pipeline stops desiring composed resources and they are gone. Preserving them would block
+the deletion forever. A resource with its own `deletionTimestamp` is still observed in that mode, and copying it back
+would only fight the deletion. Without the feature, Crossplane doesn't run the pipeline for a deleting XR, so the rule is a no-op.
 
 **Why a third mode instead of an extra field:** with `intendedResources` as a separate field, the combinations with
 `All` and `Annotated` were unclear (`All` plus a list is really just the list). A mode states the intent explicitly.
@@ -196,6 +203,23 @@ XR is deleted, so those series would stay until restart. **Why counters:** every
 again, so `rate(...{decision="preserved"})` is proportional to the number preserved right now, without the function
 keeping state. A separate counter for fatal results is needed because they are successful gRPC calls.
 
+### 10. A separate function
+
+Upstream requests to keep resources a step stopped rendering were closed as stale or not planned
+([crossplane/crossplane#4728](https://github.com/crossplane/crossplane/issues/4728),
+[#6084](https://github.com/crossplane/crossplane/issues/6084),
+[#6899](https://github.com/crossplane/crossplane/issues/6899),
+[#7146](https://github.com/crossplane/crossplane/issues/7146)). Alternatives:
+
+- **function-sequencer:** removes successors from the desired state until a predecessor is ready, but keeps successors
+  that already exist. Enough when every template always renders. It doesn't help when a template can't render, e.g.
+  because it reads observed state that is gone, or when existing templates are already gated by readiness.
+- **function-deletion-protection and `Usage`:** block explicit deletes. Usages are only created for desired resources,
+  so a resource omitted from the desired state is still garbage collected.
+- **`managementPolicies` / `deletionPolicy: Orphan`:** keep the external resource, but the managed resource is still
+  deleted and must be re-imported.
+- **Function-controlled deletion (alpha):** orders deletion of a deleting XR. It doesn't keep resources of a live XR.
+
 ## Open questions
 
 - A per-XR gauge of preserved resources (opt-in, with a TTL to expire series of deleted or recovered XRs, and
@@ -217,3 +241,4 @@ keeping state. A separate counter for fatal results is needed because they are s
 | 2026-11-19 | Kirill Sushkov | Field names reviewed with colleagues: `excludeAnnotations`/`excludeLabels` → `strip.annotations`/`strip.labels`, and the global flags → `--strip-annotation`/`STRIP_ANNOTATIONS` and `--strip-label`/`STRIP_LABELS`. A separate verb keeps "which resources" (`excludeResources`) apart from "which keys" (`strip`). |
 | 2026-11-19 | Kirill Sushkov | Decision 9: aggregate Prometheus metrics (`decisions_total`, `fatal_results_total`) instead of events or conditions; `--metrics-address`/`METRICS_ADDRESS`. Per-XR metrics moved to open questions. |
 | 2026-11-19 | Kirill Sushkov | Decision 7: the input CRD is installed with the package after all, so the API server must accept it. Bounded `strip.annotations` and `strip.labels` (64 keys, 317 characters each) to keep the CEL rule within the cost budget, and `Validate` mirrors the bounds. Found on the first install in a cluster. |
+| 2026-11-20 | Kirill Sushkov | Decision 3: new decision `deleting`. Nothing is preserved while the XR is being deleted, and a resource that is being deleted is not copied back, for function-controlled deletion (alpha, v2.5). Decision 10: related functions and why a separate function. |

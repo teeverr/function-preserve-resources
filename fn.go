@@ -97,9 +97,11 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 
 	f.log.Debug("Preserving resources", "mode", in.Mode, "observed", len(observed), "desired", len(desired))
 
+	xrDeleting := compositeDeleting(req)
+
 	preserved := 0
 	for name, o := range observed {
-		d, err := decide(name, o, desired, intended, in)
+		d, err := decide(name, o, desired, xrDeleting, intended, in)
 		if err != nil {
 			return fatal(fatalInvalidAnnotation, errors.Wrapf(err, "cannot decide whether to preserve resource %q", name))
 		}

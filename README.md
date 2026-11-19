@@ -68,6 +68,9 @@ That preserves **everything** by default. Placement matters: after all steps tha
 The function only ever *adds* keys to the desired resource map. A resource already present in the desired state is never
 modified, so earlier pipeline steps always win and appending this step cannot change existing behaviour.
 
+Nothing is preserved while the XR is being deleted, and a composed resource that is already being deleted is never
+brought back.
+
 ## Configuration
 
 ### Opting a resource out
@@ -260,7 +263,7 @@ metrics (`grpc_server_*`), it exports two counters:
 
 | Metric                                              | Labels                                                    | Description |
 |-----------------------------------------------------|-----------------------------------------------------------|-------------|
-| `function_preserve_resources_decisions_total`      | `composite_kind`, `composed_kind`, `mode`, `decision`     | One per observed composed resource per run. `decision` is `preserved`, `desired`, `excluded`, `opted_out`, `not_opted_in` or `not_intended`. |
+| `function_preserve_resources_decisions_total`      | `composite_kind`, `composed_kind`, `mode`, `decision`     | One per observed composed resource per run. `decision` is `preserved`, `desired`, `deleting`, `excluded`, `opted_out`, `not_opted_in` or `not_intended`. |
 | `function_preserve_resources_fatal_results_total`  | `composite_kind`, `reason`                                | Runs that returned a fatal result. `reason` is `invalid_input`, `intended_resources`, `invalid_annotation` or `internal`. A fatal result is a successful gRPC call, so the gRPC metrics do not show it. |
 
 Kinds are `Kind.group` (e.g. `Bucket.s3.aws.upbound.io`), or `unknown`. Every reconcile counts each resource again, so
@@ -319,9 +322,14 @@ Readiness is left `Unspecified`, so it is decided like for any other desired res
 
 ## Related functions
 
-TODO: explain how this function differs from, and can be combined with, related approaches such as
-[function-deletion-protection](https://github.com/crossplane-contrib/function-deletion-protection) and `Usage`
-resources rendered directly in the composition.
+- [function-sequencer](https://github.com/crossplane-contrib/function-sequencer) gates creation on readiness and keeps
+  resources that already exist. It is enough when your templates always render; this function covers templates that
+  don't, e.g. because they read observed state that is gone during an outage.
+- [function-deletion-protection](https://github.com/crossplane-contrib/function-deletion-protection) and `Usage`
+  resources block explicit deletes of resources that are still desired. They don't keep a resource that a step stopped
+  rendering. Both combine with this function.
+
+See [design.md](design.md#10-a-separate-function) for the alternatives considered.
 
 ## Implementation status
 

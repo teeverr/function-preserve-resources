@@ -175,6 +175,32 @@ func TestRunFunction(t *testing.T) {
 			},
 		},
 
+		"CompositeDeleting": {
+			reason: "Nothing should be preserved while the composite is being deleted, so Crossplane can delete in pipeline order.",
+			args: args{
+				req: &fnv1.RunFunctionRequest{
+					Input: resource.MustStructObject(&v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}),
+					Observed: &fnv1.State{
+						Composite: &fnv1.Resource{Resource: resource.MustStructJSON(`{
+							"apiVersion": "example.org/v1alpha1",
+							"kind": "XDocumentDB",
+							"metadata": {"name": "demo", "deletionTimestamp": "2026-01-01T00:00:00Z"}
+						}`)},
+						Resources: map[string]*fnv1.Resource{
+							"bucket": {Resource: resource.MustStructJSON(observedBucket)},
+						},
+					},
+					Desired: &fnv1.State{},
+				},
+			},
+			want: want{
+				rsp: &fnv1.RunFunctionResponse{
+					Meta:    &fnv1.ResponseMeta{Ttl: durationpb.New(response.DefaultTTL)},
+					Desired: &fnv1.State{},
+				},
+			},
+		},
+
 		"DoesNotOverrideDesired": {
 			reason: "A resource an earlier step rendered must be left exactly as rendered, even if observed differs.",
 			args: args{

@@ -17,3 +17,5 @@ All notable changes to this project are documented here. The format is based on
   and `crossplane.io/external-name` cannot be stripped.
 - Prometheus metrics `function_preserve_resources_decisions_total` and
   `function_preserve_resources_fatal_results_total`, served on `--metrics-address`/`METRICS_ADDRESS` (default `:8080`).
+- Nothing is preserved while the composite is being deleted, and a composed resource that is being deleted is not
+  copied back (decision `deleting`). Needed for function-controlled deletion (alpha, Crossplane v2.5).

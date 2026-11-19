@@ -2,10 +2,12 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/teeverr/function-preserve-resources/input/v1alpha1"
 	"google.golang.org/protobuf/types/known/structpb"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	fnv1 "github.com/crossplane/function-sdk-go/proto/v1"
 	"github.com/crossplane/function-sdk-go/resource"
@@ -42,12 +44,16 @@ func set(names ...resource.Name) map[resource.Name]struct{} {
 
 func TestDecide(t *testing.T) {
 	type args struct {
-		name     resource.Name
-		o        resource.ObservedComposed
-		desired  map[resource.Name]*resource.DesiredComposed
-		intended map[resource.Name]struct{}
-		in       *v1alpha1.PreserveResources
+		name       resource.Name
+		o          resource.ObservedComposed
+		desired    map[resource.Name]*resource.DesiredComposed
+		xrDeleting bool
+		intended   map[resource.Name]struct{}
+		in         *v1alpha1.PreserveResources
 	}
+
+	deletingResource := observedWith(nil)
+	deletingResource.Resource.SetDeletionTimestamp(&metav1.Time{Time: time.Unix(0, 0)})
 
 	alreadyDesired := map[resource.Name]*resource.DesiredComposed{"bucket": resource.NewDesiredComposed()}
 
@@ -160,6 +166,27 @@ func TestDecide(t *testing.T) {
 			want:   decisionExcluded,
 		},
 
+		"CompositeDeleting": {
+			reason: "Nothing is preserved while the composite is being deleted, even when intended.",
+			args:   args{name: "bucket", o: observedWith(nil), xrDeleting: true, intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
+			want:   decisionDeleting,
+		},
+		"ResourceDeleting": {
+			reason: "A resource that is being deleted is not resurrected.",
+			args:   args{name: "bucket", o: deletingResource, in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
+			want:   decisionDeleting,
+		},
+		"DeletingWinsOverAnnotation": {
+			reason: "Deletion wins over the annotation \"true\".",
+			args:   args{name: "bucket", o: preserveAnnotated("true"), xrDeleting: true, in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated}},
+			want:   decisionDeleting,
+		},
+		"DesiredWinsOverDeleting": {
+			reason: "What an earlier step rendered is left alone, even while deleting.",
+			args:   args{name: "bucket", o: observedWith(nil), desired: alreadyDesired, xrDeleting: true, in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
+			want:   decisionDesired,
+		},
+
 		// Errors
 		"InvalidAnnotationInAll": {
 			reason:  "An invalid annotation value is an error rather than a guess.",
@@ -180,7 +207,7 @@ func TestDecide(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := decide(tc.args.name, tc.args.o, tc.args.desired, tc.args.intended, tc.args.in)
+			got, err := decide(tc.args.name, tc.args.o, tc.args.desired, tc.args.xrDeleting, tc.args.intended, tc.args.in)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("%s\ndecide(...): unexpected error state: %v", tc.reason, err)
 			}
