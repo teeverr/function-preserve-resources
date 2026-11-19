@@ -249,8 +249,37 @@ Set them as container args or environment variables through a `DeploymentRuntime
 | `--tls-certs-dir`         | `TLS_SERVER_CERTS_DIR`  | —       | Server certs and CA for mTLS. Set by Crossplane.                                |
 | `--insecure`              | —                       | `false` | Run without mTLS; `--tls-certs-dir` is ignored. For local development only.     |
 | `--max-recv-message-size` | `MAX_RECV_MESSAGE_SIZE` | `4`     | Maximum size of received messages, in MB.                                       |
+| `--metrics-address`       | `METRICS_ADDRESS`       | `:8080` | Address to serve Prometheus metrics on `/metrics`. Empty disables the metrics server. |
 | `--strip-annotation`      | `STRIP_ANNOTATIONS`     | —       | Annotation keys never copied, added to the built-in list. Repeatable or comma-separated. Must not contain protected keys; the function refuses to start. |
 | `--strip-label`           | `STRIP_LABELS`          | —       | Label keys never copied, added to the built-in list. Repeatable or comma-separated. |
+
+### Metrics
+
+The function serves Prometheus metrics on `--metrics-address` (default `:8080`) at `/metrics`. Next to the SDK's gRPC
+metrics (`grpc_server_*`), it exports two counters:
+
+| Metric                                              | Labels                                                    | Description |
+|-----------------------------------------------------|-----------------------------------------------------------|-------------|
+| `function_preserve_resources_decisions_total`      | `composite_kind`, `composed_kind`, `mode`, `decision`     | One per observed composed resource per run. `decision` is `preserved`, `desired`, `excluded`, `opted_out`, `not_opted_in` or `not_intended`. |
+| `function_preserve_resources_fatal_results_total`  | `composite_kind`, `reason`                                | Runs that returned a fatal result. `reason` is `invalid_input`, `intended_resources`, `invalid_annotation` or `internal`. A fatal result is a successful gRPC call, so the gRPC metrics do not show it. |
+
+Kinds are `Kind.group` (e.g. `Bucket.s3.aws.upbound.io`), or `unknown`. Every reconcile counts each resource again, so
+the rate of `decision="preserved"` is proportional to how many resources are preserved right now. For example:
+
+```yaml
+- alert: ResourcesPreserved
+  expr: sum by (composite_kind, composed_kind) (rate(function_preserve_resources_decisions_total{decision="preserved"}[10m])) > 0
+  for: 30m
+- alert: PreservingFunctionFatal
+  expr: sum by (composite_kind, reason) (rate(function_preserve_resources_fatal_results_total[5m])) > 0
+  for: 10m
+```
+
+There is no per-XR metric (see [design.md](design.md), decision 9). The function emits no events or conditions either.
+Find the affected XRs with `--debug` logs, which name every decision.
+
+Crossplane does not expose port 8080 by default. Scrape it with a `PodMonitor`, selecting the function pods and port
+`8080`, or add a container port through a `DeploymentRuntimeConfig`.
 
 ### Validating inputs before deploying
 
@@ -301,7 +330,7 @@ resources rendered directly in the composition.
 | `input/v1alpha1` — input type, CRD codegen       | done                                    |
 | `fn.go` — request/response handling, loop        | done                                    |
 | `fn.go` — input validation                       | done                                    |
-| `preserve.go` — `shouldPreserve`                 | done                                    |
+| `preserve.go` — `decide`                         | done                                    |
 | `preserve.go` — `excluded`, `preserveAnnotation` | done                                    |
 | `preserve.go` — `intendedResources`              | done                                    |
 | `preserve.go` — `buildPreservedResource`         | done                                    |
@@ -309,6 +338,7 @@ resources rendered directly in the composition.
 | `preserve.go` — `union` (strip list merge)       | done                                    |
 | `preserve_test.go`                               | done                                    |
 | `fn_test.go`                                     | done                                    |
+| `metrics.go` — aggregate Prometheus counters     | done                                    |
 | README — related functions                       | TODO                                    |
 | Dockerfile, package, CI, Makefile                | done                                    |
 

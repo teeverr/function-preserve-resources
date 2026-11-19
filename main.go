@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/alecthomas/kong"
+	"github.com/prometheus/client_golang/prometheus"
 
 	function "github.com/crossplane/function-sdk-go"
 	"github.com/crossplane/function-sdk-go/errors"
@@ -23,6 +24,7 @@ type CLI struct {
 	TLSCertsDir        string `env:"TLS_SERVER_CERTS_DIR" help:"Directory containing server certs (tls.key, tls.crt) and the CA used to verify client certificates (ca.crt)"   name:"tls-certs-dir"`
 	Insecure           bool   `help:"Run without mTLS credentials. If you supply this flag --tls-certs-dir will be ignored."                                                   name:"insecure"`
 	MaxRecvMessageSize int    `default:"4" env:"MAX_RECV_MESSAGE_SIZE" help:"Maximum size of received messages in MB."                                                         name:"max-recv-message-size"`
+	MetricsAddress     string `default:":8080" env:"METRICS_ADDRESS" help:"Address at which to serve Prometheus metrics on /metrics. Empty disables the metrics server."   name:"metrics-address"`
 
 	// Global strip lists for every pipeline step that uses this Function. They
 	// only add to the built-in lists and are merged with the step input's
@@ -49,13 +51,17 @@ func (c *CLI) Run() error {
 	return function.Serve(
 		&Function{
 			log:              log,
+			metrics:          newMetrics(prometheus.DefaultRegisterer),
 			stripAnnotations: c.StripAnnotations,
 			stripLabels:      c.StripLabels,
 		},
 		function.Listen(c.Network, c.Address),
 		function.MTLSCertificates(c.TLSCertsDir),
 		function.Insecure(c.Insecure),
-		function.MaxRecvMessageSize(c.MaxRecvMessageSize*1024*1024))
+		function.MaxRecvMessageSize(c.MaxRecvMessageSize*1024*1024),
+		// The SDK serves prometheus.DefaultRegisterer, where newMetrics
+		// registers too.
+		function.WithMetricsServer(c.MetricsAddress))
 }
 
 func main() {

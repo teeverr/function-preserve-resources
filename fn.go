@@ -31,7 +31,8 @@ const (
 type Function struct {
 	fnv1.UnimplementedFunctionRunnerServiceServer
 
-	log logging.Logger
+	log     logging.Logger
+	metrics *metrics
 
 	// Global strip lists from the CLI flags. See stripKeys.
 	stripAnnotations []string
@@ -54,36 +55,38 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 	// response from scratch.
 	rsp := response.To(req, response.DefaultTTL)
 
+	xrKind := compositeKindLabel(req)
+	fatal := func(r fatalReason, err error) (*fnv1.RunFunctionResponse, error) {
+		response.Fatal(rsp, err)
+		f.metrics.fatalResult(xrKind, r)
+		return rsp, nil
+	}
+
 	in := &v1alpha1.PreserveResources{}
 	if err := request.GetInput(req, in); err != nil {
-		response.Fatal(rsp, errors.Wrapf(err, "cannot get Function input from %T", req))
-		return rsp, nil
+		return fatal(fatalInvalidInput, errors.Wrapf(err, "cannot get Function input from %T", req))
 	}
 
 	in.Default()
 	err := in.Validate()
 	if err != nil {
-		response.Fatal(rsp, errors.Wrapf(err, "invalid Function input %T", in))
-		return rsp, nil
+		return fatal(fatalInvalidInput, errors.Wrapf(err, "invalid Function input %T", in))
 	}
 
 	// Only populated in ModeIntended; nil otherwise.
 	intended, err := intendedResources(req, in)
 	if err != nil {
-		response.Fatal(rsp, errors.Wrap(err, "cannot get intended resources"))
-		return rsp, nil
+		return fatal(fatalIntendedResources, errors.Wrap(err, "cannot get intended resources"))
 	}
 
 	observed, err := request.GetObservedComposedResources(req)
 	if err != nil {
-		response.Fatal(rsp, errors.Wrap(err, "cannot get observed composed resources"))
-		return rsp, nil
+		return fatal(fatalInternal, errors.Wrap(err, "cannot get observed composed resources"))
 	}
 
 	desired, err := request.GetDesiredComposedResources(req)
 	if err != nil {
-		response.Fatal(rsp, errors.Wrap(err, "cannot get desired composed resources"))
-		return rsp, nil
+		return fatal(fatalInternal, errors.Wrap(err, "cannot get desired composed resources"))
 	}
 
 	// Built-in, global and step-input keys, merged once per request.
@@ -96,35 +99,26 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 
 	preserved := 0
 	for name, o := range observed {
-		preserve, err := shouldPreserve(name, o, desired, intended, in)
+		d, err := decide(name, o, desired, intended, in)
 		if err != nil {
-			response.Fatal(rsp, errors.Wrapf(err, "cannot decide whether to preserve resource %q", name))
-			return rsp, nil
+			return fatal(fatalInvalidAnnotation, errors.Wrapf(err, "cannot decide whether to preserve resource %q", name))
 		}
-		if !preserve {
+		f.metrics.decision(xrKind, kindLabel(o.Resource.GetAPIVersion(), o.Resource.GetKind()), in.Mode, d)
+		f.log.Debug("Decided", "name", name, "decision", d, "apiVersion", o.Resource.GetAPIVersion(), "kind", o.Resource.GetKind())
+
+		if d != decisionPreserved {
 			continue
 		}
-
-		cd := buildPreservedResource(o, strip)
-
-		desired[name] = cd
+		desired[name] = buildPreservedResource(o, strip)
 		preserved++
-
-		f.log.Debug("Preserved resource", "name", name, "apiVersion", o.Resource.GetAPIVersion(), "kind", o.Resource.GetKind())
 	}
 
 	if err := response.SetDesiredComposedResources(rsp, desired); err != nil {
-		response.Fatal(rsp, errors.Wrap(err, "cannot set desired composed resources"))
-		return rsp, nil
+		return fatal(fatalInternal, errors.Wrap(err, "cannot set desired composed resources"))
 	}
 
-	// TODO(kirill): consider surfacing a non-fatal result so users can see what
-	// happened in `kubectl describe` of the XR, e.g.:
-	//
-	//   response.Normalf(rsp, "Preserved %d resource(s)", preserved)
-	//
-	// Be careful: this produces an event on every reconcile, which is noisy.
-	// Maybe only emit when preserved > 0
+	// Deliberately no event or condition per run: either would be written on
+	// every reconcile of every XR. See the metrics instead, and design.md.
 
 	f.log.Debug("Successfully preserved resources", "count", preserved, "desired", len(desired))
 

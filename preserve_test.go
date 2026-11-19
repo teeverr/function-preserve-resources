@@ -40,7 +40,7 @@ func set(names ...resource.Name) map[resource.Name]struct{} {
 	return s
 }
 
-func TestShouldPreserve(t *testing.T) {
+func TestDecide(t *testing.T) {
 	type args struct {
 		name     resource.Name
 		o        resource.ObservedComposed
@@ -54,110 +54,110 @@ func TestShouldPreserve(t *testing.T) {
 	cases := map[string]struct {
 		reason  string
 		args    args
-		want    bool
+		want    decision
 		wantErr bool
 	}{
 		// ModeAll
 		"AllNoAnnotation": {
 			reason: "ModeAll preserves a resource without the annotation.",
 			args:   args{name: "bucket", o: observedWith(nil), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"AllAnnotatedTrue": {
 			reason: "ModeAll preserves a resource annotated \"true\".",
 			args:   args{name: "bucket", o: preserveAnnotated("true"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"AllAnnotatedFalse": {
 			reason: "In ModeAll, the annotation \"false\" opts a resource out.",
 			args:   args{name: "bucket", o: preserveAnnotated("false"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
-			want:   false,
+			want:   decisionOptedOut,
 		},
 		"AllOtherAnnotationsOnly": {
 			reason: "Unrelated annotations do not count as the preserve annotation.",
 			args:   args{name: "bucket", o: observedWith(map[string]string{"example.com/a": "false"}), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 
 		// ModeAnnotated
 		"AnnotatedNoAnnotation": {
 			reason: "ModeAnnotated does not preserve a resource without the annotation.",
 			args:   args{name: "bucket", o: observedWith(nil), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated}},
-			want:   false,
+			want:   decisionNotOptedIn,
 		},
 		"AnnotatedAnnotatedTrue": {
 			reason: "In ModeAnnotated, the annotation \"true\" opts a resource in.",
 			args:   args{name: "bucket", o: preserveAnnotated("true"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"AnnotatedAnnotatedFalse": {
 			reason: "ModeAnnotated does not preserve a resource annotated \"false\".",
 			args:   args{name: "bucket", o: preserveAnnotated("false"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated}},
-			want:   false,
+			want:   decisionOptedOut,
 		},
 
 		// ModeIntended
 		"IntendedListed": {
 			reason: "ModeIntended preserves a resource in the intended list.",
 			args:   args{name: "bucket", o: observedWith(nil), intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"IntendedNotListed": {
 			reason: "ModeIntended does not preserve a retired resource, i.e. one missing from the intended list.",
 			args:   args{name: "bucket", o: observedWith(nil), intended: set("other"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   false,
+			want:   decisionNotIntended,
 		},
 		"IntendedEmptyList": {
 			reason: "An empty intended list preserves nothing.",
 			args:   args{name: "bucket", o: observedWith(nil), intended: set(), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   false,
+			want:   decisionNotIntended,
 		},
 		"IntendedNotListedAnnotatedTrue": {
 			reason: "A stale \"true\" annotation must not keep a retired resource alive in ModeIntended.",
 			args:   args{name: "bucket", o: preserveAnnotated("true"), intended: set("other"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   false,
+			want:   decisionNotIntended,
 		},
 		"IntendedListedAnnotatedFalse": {
 			reason: "ModeIntended ignores the annotation in both directions, so \"false\" does not opt out.",
 			args:   args{name: "bucket", o: preserveAnnotated("false"), intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"IntendedInvalidAnnotation": {
 			reason: "ModeIntended does not read the annotation, so an invalid value is not an error (design decision 8).",
 			args:   args{name: "bucket", o: preserveAnnotated("yes"), intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 
 		// Precedence
 		"DesiredWinsOverAnnotation": {
 			reason: "A resource an earlier step already desires is never preserved, even when annotated \"true\".",
 			args:   args{name: "bucket", o: preserveAnnotated("true"), desired: alreadyDesired, in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated}},
-			want:   false,
+			want:   decisionDesired,
 		},
 		"DesiredWinsInIntended": {
 			reason: "A resource an earlier step already desires is never preserved, even when intended.",
 			args:   args{name: "bucket", o: observedWith(nil), desired: alreadyDesired, intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended}},
-			want:   false,
+			want:   decisionDesired,
 		},
 		"OtherResourceDesired": {
 			reason: "Only the resource's own name in desired matters.",
 			args:   args{name: "bucket", o: observedWith(nil), desired: map[resource.Name]*resource.DesiredComposed{"other": resource.NewDesiredComposed()}, in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll}},
-			want:   true,
+			want:   decisionPreserved,
 		},
 		"ExcludeWinsOverAnnotation": {
 			reason: "excludeResources wins over the annotation \"true\".",
 			args:   args{name: "bucket", o: preserveAnnotated("true"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAnnotated, ExcludeResources: []string{"bucket"}}},
-			want:   false,
+			want:   decisionExcluded,
 		},
 		"ExcludeInAll": {
 			reason: "excludeResources applies in ModeAll.",
 			args:   args{name: "bucket", o: observedWith(nil), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeAll, ExcludeResources: []string{"other", "bucket"}}},
-			want:   false,
+			want:   decisionExcluded,
 		},
 		"ExcludeWinsInIntended": {
 			reason: "excludeResources applies in ModeIntended too, even to an intended resource.",
 			args:   args{name: "bucket", o: observedWith(nil), intended: set("bucket"), in: &v1alpha1.PreserveResources{Mode: v1alpha1.ModeIntended, ExcludeResources: []string{"bucket"}}},
-			want:   false,
+			want:   decisionExcluded,
 		},
 
 		// Errors
@@ -180,12 +180,12 @@ func TestShouldPreserve(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, err := shouldPreserve(tc.args.name, tc.args.o, tc.args.desired, tc.args.intended, tc.args.in)
+			got, err := decide(tc.args.name, tc.args.o, tc.args.desired, tc.args.intended, tc.args.in)
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("%s\nshouldPreserve(...): unexpected error state: %v", tc.reason, err)
+				t.Fatalf("%s\ndecide(...): unexpected error state: %v", tc.reason, err)
 			}
 			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("%s\nshouldPreserve(...): -want, +got:\n%s", tc.reason, diff)
+				t.Errorf("%s\ndecide(...): -want, +got:\n%s", tc.reason, diff)
 			}
 		})
 	}

@@ -91,13 +91,14 @@ the step input and in the global flags, rather than silently ignored.
 | `Annotated`           | Only observed resources annotated `preserveresources.fn.crossplane.io/preserve: "true"` |
 | `Intended`            | Only resources an earlier step listed as intended                             |
 
-Precedence in `shouldPreserve` (first match wins):
+Precedence in `decide` (first match wins). Each outcome is a `decision`, also used as a metric label (decision 9):
 
-1. Already desired: not preserved.
-2. In `excludeResources`: not preserved. Applies in every mode.
-3. `Intended` mode: preserved only if the resource is in the intended list. The annotation is ignored.
-4. Annotation present: its value decides.
-5. Otherwise: preserved in `All`, not preserved in `Annotated`.
+1. Already desired: `desired`.
+2. In `excludeResources`: `excluded`. Applies in every mode.
+3. `Intended` mode: `preserved` if the resource is in the intended list, otherwise `not_intended`. The annotation is
+   ignored.
+4. Annotation present: `"true"` is `preserved`, `"false"` is `opted_out`.
+5. Otherwise: `preserved` in `All`, `not_opted_in` in `Annotated`.
 
 **Why a third mode instead of an extra field:** with `intendedResources` as a separate field, the combinations with
 `All` and `Annotated` were unclear (`All` plus a list is really just the list). A mode states the intent explicitly.
@@ -171,9 +172,27 @@ function. In `Intended` mode the annotation is not read, so an invalid value the
 annotation is fixed. Accepting only the documented values (rather than everything `strconv.ParseBool` accepts) keeps
 users from depending on undocumented spellings. This follows decision 6: fail loudly rather than guess.
 
+### 9. Observability through aggregate metrics, not events or conditions
+
+The function exports two Prometheus counters: `decisions_total{composite_kind, composed_kind, mode, decision}` and
+`fatal_results_total{composite_kind, reason}`. It returns no normal or warning results and sets no conditions.
+
+**Why not events:** Crossplane turns every normal or warning result into an event, on every reconcile. An incident
+that makes many managed resources unready triggers mass preserving across many XRs. Events would then add a write
+per XR per reconcile to etcd and the event log, right when the control plane is under stress.
+
+**Why not conditions:** Crossplane only writes the status when it changes, so a condition is cheaper. But it would flap
+with every incident, and it would persist on XRs if the function were removed from the pipeline.
+
+**Why bounded labels only:** XR and resource names would create a series per object. The function never learns when an
+XR is deleted, so those series would stay until restart. **Why counters:** every reconcile counts each resource
+again, so `rate(...{decision="preserved"})` is proportional to the number preserved right now, without the function
+keeping state. A separate counter for fatal results is needed because they are successful gRPC calls.
+
 ## Open questions
 
-- Emitting `response.Normalf` on every reconcile may be noisy. Emit only when something was preserved?
+- A per-XR gauge of preserved resources (opt-in, with a TTL to expire series of deleted or recovered XRs, and
+  `max by` XR across replicas)? Aggregate metrics tell that something is preserved, not where.
 - Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update, and server-side apply
   removing labels and annotations that a preserved resource omits.
 - Should `strip.annotations` and `strip.labels` support prefixes such as `example.com/*`?
@@ -189,3 +208,4 @@ users from depending on undocumented spellings. This follows decision 6: fail lo
 | 2026-11-18 | Kirill Sushkov | Input API version `v1beta1` → `v1alpha1` while the contract settles. `exclude` → `excludeResources`; added `excludeAnnotations` and `excludeLabels`. Decision 2: copy all top-level fields except `metadata`/`status`, and labels/annotations minus a layered deny-list, because of server-side apply. |
 | 2026-11-18 | Kirill Sushkov | Global deny-lists via `--exclude-annotation`/`EXCLUDE_ANNOTATIONS` and `--exclude-label`/`EXCLUDE_LABELS`. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are protected and cannot be excluded. Decision 7: the input CRD keeps CEL rules mirroring `Validate`, for `crossplane beta validate`. |
 | 2026-11-19 | Kirill Sushkov | Field names reviewed with colleagues: `excludeAnnotations`/`excludeLabels` → `strip.annotations`/`strip.labels`, and the global flags → `--strip-annotation`/`STRIP_ANNOTATIONS` and `--strip-label`/`STRIP_LABELS`. A separate verb keeps "which resources" (`excludeResources`) apart from "which keys" (`strip`). |
+| 2026-11-19 | Kirill Sushkov | Decision 9: aggregate Prometheus metrics (`decisions_total`, `fatal_results_total`) instead of events or conditions; `--metrics-address`/`METRICS_ADDRESS`. Per-XR metrics moved to open questions. |

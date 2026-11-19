@@ -12,36 +12,50 @@ import (
 	"github.com/crossplane/function-sdk-go/resource"
 )
 
-// shouldPreserve reports whether the observed composed resource named name
-// should be copied into the desired state.
+// A decision is the outcome of decide for one observed composed resource. It
+// is also the decision label of the decisions_total metric.
+type decision string
+
+const (
+	decisionPreserved   decision = "preserved"    // copied into the desired state
+	decisionDesired     decision = "desired"      // an earlier step rendered it
+	decisionExcluded    decision = "excluded"     // listed in excludeResources
+	decisionOptedOut    decision = "opted_out"    // annotated preserve: "false"
+	decisionNotOptedIn  decision = "not_opted_in" // ModeAnnotated without preserve: "true"
+	decisionNotIntended decision = "not_intended" // ModeIntended, not in the intended list
+)
+
+// decide reports whether the observed composed resource named name should be
+// copied into the desired state, and why. Only decisionPreserved copies it.
 //
 // The decision is a filter chain; the first rule that matches wins:
 //
-//  1. already desired  -> false. Earlier pipeline steps always win, so this
+//  1. already desired  -> desired. Earlier pipeline steps always win, so this
 //     Function is safe to append to any pipeline.
-//  2. in in.ExcludeResources -> false. An unconditional opt-out that does
+//  2. in in.ExcludeResources -> excluded. An unconditional opt-out that does
 //     not require touching the resource itself. It wins over an annotation
 //     of "true".
-//  3. ModeIntended     -> whether name is in intended. The annotation is
-//     ignored: it is read from observed state and never goes away, so it
-//     cannot express "this resource was retired".
-//  4. annotated        -> the annotation value decides (ModeAll, ModeAnnotated).
-//  5. otherwise        -> true in ModeAll, false in ModeAnnotated.
+//  3. ModeIntended     -> preserved if name is in intended, else
+//     not_intended. The annotation is ignored: it is read from observed state
+//     and never goes away, so it cannot express "this resource was retired".
+//  4. annotated "false" -> opted_out (ModeAll, ModeAnnotated).
+//  5. otherwise        -> preserved in ModeAll, and in ModeAnnotated only if
+//     annotated "true", else not_opted_in.
 //
 // intended is the set returned by intendedResources. It is nil unless Mode is
 // ModeIntended.
 //
 // It returns an error if the preserve annotation has an invalid value, see
 // preserveAnnotation, or if Mode is unknown.
-func shouldPreserve(name resource.Name, o resource.ObservedComposed, desired map[resource.Name]*resource.DesiredComposed, intended map[resource.Name]struct{}, in *v1alpha1.PreserveResources) (bool, error) {
+func decide(name resource.Name, o resource.ObservedComposed, desired map[resource.Name]*resource.DesiredComposed, intended map[resource.Name]struct{}, in *v1alpha1.PreserveResources) (decision, error) {
 	// 1. Never override what an earlier pipeline step asked for.
 	if _, ok := desired[name]; ok {
-		return false, nil
+		return decisionDesired, nil
 	}
 
 	// 2. Explicit exclusion by name.
 	if excluded(name, in) {
-		return false, nil
+		return decisionExcluded, nil
 	}
 
 	// 3.–5. The mode decides. Intended never reads the annotation: it comes
@@ -49,16 +63,34 @@ func shouldPreserve(name resource.Name, o resource.ObservedComposed, desired map
 	// All and Annotated let the annotation win when present.
 	switch mode := in.Mode; mode {
 	case v1alpha1.ModeIntended:
-		_, ok := intended[name]
-		return ok, nil
+		if _, ok := intended[name]; ok {
+			return decisionPreserved, nil
+		}
+		return decisionNotIntended, nil
 	case v1alpha1.ModeAll:
 		value, found, err := preserveAnnotation(o)
-		return err == nil && (!found || value), err
+		switch {
+		case err != nil:
+			return "", err
+		case found && !value:
+			return decisionOptedOut, nil
+		default:
+			return decisionPreserved, nil
+		}
 	case v1alpha1.ModeAnnotated:
 		value, found, err := preserveAnnotation(o)
-		return err == nil && found && value, err
+		switch {
+		case err != nil:
+			return "", err
+		case !found:
+			return decisionNotOptedIn, nil
+		case !value:
+			return decisionOptedOut, nil
+		default:
+			return decisionPreserved, nil
+		}
 	default:
-		return false, errors.Errorf("unknown mode %q; must be one of %q", mode, v1alpha1.Modes)
+		return "", errors.Errorf("unknown mode %q; must be one of %q", mode, v1alpha1.Modes)
 	}
 }
 

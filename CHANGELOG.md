@@ -15,3 +15,5 @@ All notable changes to this project are documented here. The format is based on
 - Global strip lists for copied annotations and labels: `--strip-annotation`/`STRIP_ANNOTATIONS` and
   `--strip-label`/`STRIP_LABELS`, merged with a built-in list and the step input. `preserveresources.fn.crossplane.io/preserve`
   and `crossplane.io/external-name` cannot be stripped.
+- Prometheus metrics `function_preserve_resources_decisions_total` and
+  `function_preserve_resources_fatal_results_total`, served on `--metrics-address`/`METRICS_ADDRESS` (default `:8080`).
