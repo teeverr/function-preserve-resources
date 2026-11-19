@@ -1,20 +1,25 @@
 # function-preserve-resources
 
-A [Crossplane composition function][functions] that copies already-created composed resources from the **observed**
-state back into the **desired** state, so that conditional rendering in earlier pipeline steps cannot accidentally
-delete them.
+[![CI](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml/badge.svg)](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml)
 
-> **Status: alpha, not released.** The `v1alpha1` input may still change. See [Implementation
-> status](#implementation-status).
+**Crossplane deletes what your pipeline forgets to render. This function makes it remember.**
 
-Design decisions and their reasons are recorded in [design.md](design.md).
+A [composition function][functions] that keeps composed resources that already exist when an earlier step stops
+rendering them: a dependency briefly not Ready, a status field gone during a provider outage, an `if` that went false.
+Append one step to the pipeline and a transient blip can no longer delete a production database.
+
+- **One step, no lists.** Preserves every existing resource by default. No per-composition template to copy.
+- **Never overrides your pipeline.** It only adds resources that are missing; whatever earlier steps render wins.
+- **Scale-down still works.** `mode: Intended` keeps gated resources but lets retired ones go, e.g. instances 3 → 2.
+- **Fails closed.** A typo in an annotation or a missing list fails the step instead of deleting something.
+- **Observable.** Prometheus metrics show what is preserved and why, without flooding events.
+
+> **Status: alpha.** The `v1alpha1` input may still change. Design decisions are recorded in [design.md](design.md).
 
 ## The problem
 
-Crossplane treats the desired state as authoritative. A composed resource that disappears from the desired state gets
-deleted.
-
-That collides with a very common pipeline pattern: render a resource only once its dependencies are ready.
+Crossplane treats the desired state as authoritative: a composed resource missing from it gets deleted. That collides
+with a common pattern, rendering a resource only once its dependencies are ready:
 
 ```gotemplate
 {{- if and $vpc.status.atProvider.id $subnet.status.atProvider.id }}
@@ -25,27 +30,26 @@ kind: Cluster
 {{- end }}
 ```
 
-If any dependency briefly stops reporting ready — a transient provider error, a status blip, an upgrade — the `if` goes
-false, the Cluster vanishes from the desired state, and Crossplane deletes a production resource.
+If a dependency briefly stops reporting ready, the `if` goes false, the Cluster drops out of the desired state, and
+Crossplane deletes it.
 
-The established workaround is a final templating step that copies observed resources back into desired. It works, but
-every composition carries its own copy of ~20 lines of fiddly Go template:
+The usual workaround is a final templating step that copies observed resources back into desired: ~20 lines of Go
+template per composition, kept in sync by hand, and silently missing any resource someone forgot to list.
 
-```gotemplate
-{{- range $_, $resourceName := $resourcesToPreserve }}
-{{- if not (get $.desired.resources $resourceName) }}
-{{- $existingResource := getComposedResource $ ($resourceName | toString) }}
-{{- if $existingResource }}
-{{- $desiredMetadata := dict "name" (get $existingResource.metadata "name") ... }}
-...
+## Quick start
+
+Install the function:
+
+```yaml
+apiVersion: pkg.crossplane.io/v1
+kind: Function
+metadata:
+  name: function-preserve-resources
+spec:
+  package: ghcr.io/teeverr/function-preserve-resources:v0.0.0
 ```
 
-…which has to be kept in sync by hand across dozens of compositions, and which silently misses any resource whose name
-someone forgot to add to the list.
-
-## The solution
-
-Append one step. No list to maintain, no template to copy.
+Add it after every step that renders resources, and before `function-auto-ready`:
 
 ```yaml
 - step: preserve-resources
@@ -60,16 +64,24 @@ Append one step. No list to maintain, no template to copy.
     name: function-auto-ready
 ```
 
-That preserves **everything** by default. Placement matters: after all steps that render resources, and before
-`function-auto-ready`.
+That's it: every composed resource that exists is kept, even when the steps before stop rendering it.
 
-### Safety guarantee
+### Which mode?
 
-The function only ever *adds* keys to the desired resource map. A resource already present in the desired state is never
-modified, so earlier pipeline steps always win and appending this step cannot change existing behaviour.
+| You want to…                                                   | Use                                             |
+|----------------------------------------------------------------|-------------------------------------------------|
+| Keep everything, opt out a few resources                       | `mode: All` (default), [opt out](#opting-a-resource-out) or [exclude](#excluding-by-name) |
+| Keep only a few resources                                      | [`mode: Annotated`](#inverting-the-logic)       |
+| Keep gated resources but delete removed ones (scale-down)      | [`mode: Intended`](#preserving-only-intended-resources) |
 
-Nothing is preserved while the XR is being deleted, and a composed resource that is already being deleted is never
-brought back.
+### Safety guarantees
+
+- Only *adds* resources to the desired state. A resource an earlier step rendered is never modified, so appending this
+  step cannot change existing behaviour.
+- Nothing is preserved while the XR is being deleted, and a resource that is already being deleted is never brought
+  back.
+- Invalid input, an invalid `preserve` annotation or a missing intended list fails the step. Crossplane then changes
+  nothing, rather than deleting.
 
 ## Configuration
 
@@ -331,32 +343,6 @@ Readiness is left `Unspecified`, so it is decided like for any other desired res
 
 See [design.md](design.md#10-a-separate-function) for the alternatives considered.
 
-## Implementation status
-
-| Component                                        | State                                   |
-|--------------------------------------------------|-----------------------------------------|
-| `main.go` — CLI, gRPC serving, mTLS              | done                                    |
-| `input/v1alpha1` — input type, CRD codegen       | done                                    |
-| `fn.go` — request/response handling, loop        | done                                    |
-| `fn.go` — input validation                       | done                                    |
-| `preserve.go` — `decide`                         | done                                    |
-| `preserve.go` — `excluded`, `preserveAnnotation` | done                                    |
-| `preserve.go` — `intendedResources`              | done                                    |
-| `preserve.go` — `buildPreservedResource`         | done                                    |
-| `main.go` — global strip flags, wiring           | done                                    |
-| `preserve.go` — `union` (strip list merge)       | done                                    |
-| `preserve_test.go`                               | done                                    |
-| `fn_test.go`                                     | done                                    |
-| `metrics.go` — aggregate Prometheus counters     | done                                    |
-| README — related functions                       | TODO                                    |
-| Dockerfile, package, CI, Makefile                | done                                    |
-
-The remaining `TODO(kirill)` comments are open decisions, each with notes. Grep for them:
-
-```shell
-grep -rn "TODO(kirill)" .
-```
-
 ## Developing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
@@ -378,14 +364,13 @@ make image             # build the runtime image
 make xpkg              # build the Crossplane package
 ```
 
-`make render` uses `example/basic/`, which is set up to demonstrate exactly the failure mode above:
-`spec.dependenciesReady: false` means the template does not render the `policy` resource, but `observed.yaml` says it
-exists. Once the logic is implemented, `policy` should appear in the rendered output; `transient-config`
-should not.
+`make render` uses `example/basic/`, which reproduces the problem above: `spec.dependenciesReady: false` means the
+template does not render the `policy` resource, but `observed.yaml` says it exists. `policy` appears in the rendered
+output; `transient-config` does not.
 
 `make render-isolated` uses `example/preserve-only/`, whose pipeline contains only this function. `crossplane render`
 starts *every* function listed in the file it is given, so the basic example needs to pull the go-templating image; the
-isolated one needs no network at all. Expected outcome once implemented:
+isolated one needs no network at all. Expected outcome:
 
 | Observed resource  | Preserved? | Why                                   |
 |--------------------|------------|---------------------------------------|
