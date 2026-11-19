@@ -61,7 +61,8 @@ is user input, and many kinds have no `spec` (ConfigMap and Secret `data`, Role 
 manager `apiextensions.crossplane.io/composed/<hash>`. A field that manager applied before and now omits is removed
 from the object. Keeping only external-name would strip every label and annotation the composition rendered while the
 resource is preserved, including the `preserve: "true"` annotation itself, after which `Annotated` mode would stop
-preserving it.
+preserving it. Verified on a cluster (Crossplane v2.1.8, provider-kubernetes v1.3.1, `test/e2e/`): stripped keys were
+removed from the preserved Objects during an outage and came back on recovery; kept keys stayed.
 
 **Why a strip list for them:** every copied key becomes co-owned by Crossplane. A key another controller manages could
 then be re-applied after that controller removed it. For `external-create-pending` that can stall the provider with
@@ -199,8 +200,8 @@ keeping state. A separate counter for fatal results is needed because they are s
 
 - A per-XR gauge of preserved resources (opt-in, with a TTL to expire series of deleted or recovered XRs, and
   `max by` XR across replicas)? Aggregate metrics tell that something is preserved, not where.
-- Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update, and server-side apply
-  removing labels and annotations that a preserved resource omits.
+- Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update is re-applied. (Server-side
+  apply removing the labels and annotations that a preserved resource omits is verified.)
 - Should `strip.annotations` and `strip.labels` support prefixes such as `example.com/*`?
 
 ## Changes
