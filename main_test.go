@@ -10,21 +10,21 @@ func TestCLIValidate(t *testing.T) {
 		cli     CLI
 		wantErr bool
 	}{
-		"NoExcludes": {
-			reason: "No global excludes are valid.",
+		"NoStrip": {
+			reason: "No global strip lists are valid.",
 		},
-		"Excludes": {
+		"Strip": {
 			reason: "Unprotected keys are valid.",
-			cli:    CLI{ExcludeAnnotations: []string{"example.com/a"}, ExcludeLabels: []string{"crossplane.io/external-name"}},
+			cli:    CLI{StripAnnotations: []string{"example.com/a"}, StripLabels: []string{"crossplane.io/external-name"}},
 		},
-		"ExcludePreserve": {
-			reason:  "The preserve annotation cannot be excluded globally.",
-			cli:     CLI{ExcludeAnnotations: []string{"example.com/a", "preserveresources.fn.crossplane.io/preserve"}},
+		"StripPreserve": {
+			reason:  "The preserve annotation cannot be stripped globally.",
+			cli:     CLI{StripAnnotations: []string{"example.com/a", "preserveresources.fn.crossplane.io/preserve"}},
 			wantErr: true,
 		},
-		"ExcludeExternalName": {
-			reason:  "The external-name annotation cannot be excluded globally.",
-			cli:     CLI{ExcludeAnnotations: []string{"crossplane.io/external-name"}},
+		"StripExternalName": {
+			reason:  "The external-name annotation cannot be stripped globally.",
+			cli:     CLI{StripAnnotations: []string{"crossplane.io/external-name"}},
 			wantErr: true,
 		},
 	}

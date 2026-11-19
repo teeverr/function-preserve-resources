@@ -64,34 +64,11 @@ type PreserveResources struct {
 	// +optional
 	ExcludeResources []string `json:"excludeResources,omitempty"`
 
-	// ExcludeAnnotations is a list of annotation keys that are not copied
-	// into a preserved resource. It does not affect which resources are
-	// preserved. Use it for annotations that another controller, such as a
-	// provider, writes and removes on its own. Copying them would make
-	// Crossplane apply them too, and could re-add one the controller has just
-	// removed.
-	//
-	// It extends, and cannot remove entries from, a built-in list of such
-	// annotations.
-	//
-	// It must not contain preserveresources.fn.crossplane.io/preserve or
-	// crossplane.io/external-name: these are always copied, and listing either
-	// is an error.
-	//
-	// +listType=set
-	// +kubebuilder:validation:XValidation:rule="!self.exists(k, k in ['preserveresources.fn.crossplane.io/preserve', 'crossplane.io/external-name'])",message="excludeAnnotations must not contain preserveresources.fn.crossplane.io/preserve or crossplane.io/external-name"
-	// +optional
-	ExcludeAnnotations []string `json:"excludeAnnotations,omitempty"`
-
-	// ExcludeLabels is a list of label keys that are not copied into a
+	// Strip lists annotation and label keys that are removed from a
 	// preserved resource. It does not affect which resources are preserved.
 	//
-	// It extends, and cannot remove entries from, a built-in list of such
-	// labels.
-	//
-	// +listType=set
 	// +optional
-	ExcludeLabels []string `json:"excludeLabels,omitempty"`
+	Strip *Strip `json:"strip,omitempty"`
 
 	// IntendedResources tells the Function where to find the names of the
 	// composed resources that should exist for the current composite
@@ -100,6 +77,49 @@ type PreserveResources struct {
 	//
 	// +optional
 	IntendedResources *IntendedResources `json:"intendedResources,omitempty"`
+}
+
+// Strip lists metadata keys that are not copied into a preserved resource.
+// Each list extends, and cannot remove entries from, a built-in list and the
+// global lists set through the Function's flags.
+type Strip struct {
+	// Annotations is a list of annotation keys that are not copied into a
+	// preserved resource. Use it for annotations that another controller,
+	// such as a provider, writes and removes on its own. Copying them would
+	// make Crossplane apply them too, and could re-add one the controller has
+	// just removed.
+	//
+	// It must not contain preserveresources.fn.crossplane.io/preserve or
+	// crossplane.io/external-name: these are always copied, and listing either
+	// is an error.
+	//
+	// +listType=set
+	// +kubebuilder:validation:XValidation:rule="!self.exists(k, k in ['preserveresources.fn.crossplane.io/preserve', 'crossplane.io/external-name'])",message="strip.annotations must not contain preserveresources.fn.crossplane.io/preserve or crossplane.io/external-name"
+	// +optional
+	Annotations []string `json:"annotations,omitempty"`
+
+	// Labels is a list of label keys that are not copied into a preserved
+	// resource.
+	//
+	// +listType=set
+	// +optional
+	Labels []string `json:"labels,omitempty"`
+}
+
+// GetAnnotations returns s.Annotations, or nil if s is nil.
+func (s *Strip) GetAnnotations() []string {
+	if s == nil {
+		return nil
+	}
+	return s.Annotations
+}
+
+// GetLabels returns s.Labels, or nil if s is nil.
+func (s *Strip) GetLabels() []string {
+	if s == nil {
+		return nil
+	}
+	return s.Labels
 }
 
 // A Mode determines which observed resources are candidates for preservation.

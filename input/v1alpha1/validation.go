@@ -19,8 +19,8 @@ const (
 )
 
 // ProtectedAnnotations are annotation keys that are always copied into a
-// preserved resource and cannot be excluded. Keep the CEL rule on
-// PreserveResources.ExcludeAnnotations in sync:
+// preserved resource and cannot be stripped. Keep the CEL rule on
+// Strip.Annotations in sync:
 //
 //   - AnnotationKeyPreserve: Crossplane applies composed resources with
 //     server-side apply, so omitting it would remove it from the resource. In
@@ -95,7 +95,7 @@ func (in *PreserveResources) Default() {
 
 // Validate reports whether the input is consistent: Mode is known,
 // IntendedResources is only set in ModeIntended, IntendedResources itself is
-// valid, no exclude list has duplicates, and ExcludeAnnotations contains no
+// valid, no list has duplicates, and Strip.Annotations contains no
 // ProtectedAnnotations. It enforces at runtime the
 // enums and CEL rules of the input CRD.
 //
@@ -122,15 +122,15 @@ func (in *PreserveResources) Validate() error {
 		items []string
 	}{
 		{field: "excludeResources", items: in.ExcludeResources},
-		{field: "excludeAnnotations", items: in.ExcludeAnnotations},
-		{field: "excludeLabels", items: in.ExcludeLabels},
+		{field: "strip.annotations", items: in.Strip.GetAnnotations()},
+		{field: "strip.labels", items: in.Strip.GetLabels()},
 	} {
 		if dups := duplicates(l.items); len(dups) > 0 {
 			errs = append(errs, errors.Errorf("duplicates in %s: %q", l.field, dups))
 		}
 	}
-	if p := Protected(in.ExcludeAnnotations); len(p) > 0 {
-		errs = append(errs, errors.Errorf("excludeAnnotations must not contain protected annotations: %q", p))
+	if p := Protected(in.Strip.GetAnnotations()); len(p) > 0 {
+		errs = append(errs, errors.Errorf("strip.annotations must not contain protected annotations: %q", p))
 	}
 
 	return errors.Join(errs...)

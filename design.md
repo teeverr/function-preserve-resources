@@ -31,27 +31,27 @@ set.
 **Why:** earlier steps always win, so appending this step to any pipeline cannot change existing behaviour. This is the
 function's main safety guarantee and is pinned by `fn_test.go` (`DoesNotOverrideDesired`).
 
-### 2. Preserved resources are rebuilt: all user fields, metadata from a deny-list
+### 2. Preserved resources are rebuilt: all user fields, metadata minus strip lists
 
 A preserved resource is rebuilt from the observed one, keeping:
 
 - `apiVersion`, `kind`
 - every other top-level field except `metadata` and `status`
 - `metadata.name`, `metadata.namespace`
-- `metadata.labels` and `metadata.annotations`, except keys on a deny-list
+- `metadata.labels` and `metadata.annotations`, except keys on a strip list
 
 The rest of `metadata` (uid, resourceVersion, generation, creationTimestamp, managedFields, ownerReferences, ...) and
 `status` are dropped. Readiness is left unspecified; it is decided the same way as for any other desired resource (by a
 later step, or by Crossplane).
 
-The label and annotation deny-list is the union of three layers, each of which can only add keys:
+The label and annotation strip list is the union of three layers, each of which can only add keys:
 
 1. a built-in list of keys that other controllers write and remove on their own, at least the provider's
    `crossplane.io/external-create-pending`, `-succeeded` and `-failed`, and
    `kubectl.kubernetes.io/last-applied-configuration`;
-2. a global list, set on the function's deployment: the `--exclude-annotation` and `--exclude-label` flags or the
-   `EXCLUDE_ANNOTATIONS` and `EXCLUDE_LABELS` environment variables, typically via a `DeploymentRuntimeConfig`;
-3. `excludeAnnotations` and `excludeLabels` in the step input.
+2. a global list, set on the function's deployment: the `--strip-annotation` and `--strip-label` flags or the
+   `STRIP_ANNOTATIONS` and `STRIP_LABELS` environment variables, typically via a `DeploymentRuntimeConfig`;
+3. `strip.annotations` and `strip.labels` in the step input.
 
 **Why all top-level fields:** in Kubernetes, every top-level field except `apiVersion`, `kind`, `metadata` and `status`
 is user input, and many kinds have no `spec` (ConfigMap and Secret `data`, Role `rules`, RoleBinding `subjects` and
@@ -63,7 +63,7 @@ from the object. Keeping only external-name would strip every label and annotati
 resource is preserved, including the `preserve: "true"` annotation itself, after which `Annotated` mode would stop
 preserving it.
 
-**Why a deny-list for them:** every copied key becomes co-owned by Crossplane. A key another controller manages could
+**Why a strip list for them:** every copied key becomes co-owned by Crossplane. A key another controller manages could
 then be re-applied after that controller removed it. For `external-create-pending` that can stall the provider with
 "cannot determine creation result".
 
@@ -75,8 +75,8 @@ global configuration, so adding a key globally must never break a composition th
 *within* one step-input list are still an error, because they are within the author's control.
 
 **Protected annotations:** `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` cannot be
-excluded. Without the first, server-side apply removes it and `Annotated` mode stops preserving the resource; without
-the second, a provider can lose track of the external resource and create a duplicate. Excluding them is an error, in
+stripped. Without the first, server-side apply removes it and `Annotated` mode stops preserving the resource; without
+the second, a provider can lose track of the external resource and create a duplicate. Stripping them is an error, in
 the step input and in the global flags, rather than silently ignored.
 
 `PreserveConnectionDetails` was dropped: the SDK's `resource.DesiredComposed` only carries `Resource` and `Ready`.
@@ -176,8 +176,7 @@ users from depending on undocumented spellings. This follows decision 6: fail lo
 - Emitting `response.Normalf` on every reconcile may be noisy. Emit only when something was preserved?
 - Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update, and server-side apply
   removing labels and annotations that a preserved resource omits.
-- Should `excludeAnnotations` and `excludeLabels` support prefixes such as `example.com/*`?
-- The input field names are provisional until reviewed (`excludeResources`, `excludeAnnotations`, `excludeLabels`).
+- Should `strip.annotations` and `strip.labels` support prefixes such as `example.com/*`?
 
 ## Changes
 
@@ -189,3 +188,4 @@ users from depending on undocumented spellings. This follows decision 6: fail lo
 | 2026-11-18 | Kirill Sushkov | An invalid `preserve` annotation value is a fatal error; only `"true"` and `"false"` are valid. |
 | 2026-11-18 | Kirill Sushkov | Input API version `v1beta1` → `v1alpha1` while the contract settles. `exclude` → `excludeResources`; added `excludeAnnotations` and `excludeLabels`. Decision 2: copy all top-level fields except `metadata`/`status`, and labels/annotations minus a layered deny-list, because of server-side apply. |
 | 2026-11-18 | Kirill Sushkov | Global deny-lists via `--exclude-annotation`/`EXCLUDE_ANNOTATIONS` and `--exclude-label`/`EXCLUDE_LABELS`. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are protected and cannot be excluded. Decision 7: the input CRD keeps CEL rules mirroring `Validate`, for `crossplane beta validate`. |
+| 2026-11-19 | Kirill Sushkov | Field names reviewed with colleagues: `excludeAnnotations`/`excludeLabels` → `strip.annotations`/`strip.labels`, and the global flags → `--strip-annotation`/`STRIP_ANNOTATIONS` and `--strip-label`/`STRIP_LABELS`. A separate verb keeps "which resources" (`excludeResources`) apart from "which keys" (`strip`). |

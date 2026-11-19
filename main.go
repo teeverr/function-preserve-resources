@@ -24,17 +24,17 @@ type CLI struct {
 	Insecure           bool   `help:"Run without mTLS credentials. If you supply this flag --tls-certs-dir will be ignored."                                                   name:"insecure"`
 	MaxRecvMessageSize int    `default:"4" env:"MAX_RECV_MESSAGE_SIZE" help:"Maximum size of received messages in MB."                                                         name:"max-recv-message-size"`
 
-	// Global deny-lists for every pipeline step that uses this Function. They
+	// Global strip lists for every pipeline step that uses this Function. They
 	// only add to the built-in lists and are merged with the step input's
-	// lists.
-	ExcludeAnnotations []string `env:"EXCLUDE_ANNOTATIONS" help:"Annotation keys never copied to preserved resources, in addition to the built-in ones. Repeat the flag or separate keys with commas." name:"exclude-annotation" sep:","`
-	ExcludeLabels      []string `env:"EXCLUDE_LABELS"      help:"Label keys never copied to preserved resources, in addition to the built-in ones. Repeat the flag or separate keys with commas."      name:"exclude-label"      sep:","`
+	// strip lists.
+	StripAnnotations []string `env:"STRIP_ANNOTATIONS" help:"Annotation keys never copied to preserved resources, in addition to the built-in ones. Repeat the flag or separate keys with commas." name:"strip-annotation" sep:","`
+	StripLabels      []string `env:"STRIP_LABELS"      help:"Label keys never copied to preserved resources, in addition to the built-in ones. Repeat the flag or separate keys with commas."      name:"strip-label"      sep:","`
 }
 
 // Validate is called by kong after parsing the flags.
 func (c *CLI) Validate() error {
-	if p := v1alpha1.Protected(c.ExcludeAnnotations); len(p) > 0 {
-		return errors.Errorf("--exclude-annotation must not contain protected annotations: %q", p)
+	if p := v1alpha1.Protected(c.StripAnnotations); len(p) > 0 {
+		return errors.Errorf("--strip-annotation must not contain protected annotations: %q", p)
 	}
 	return nil
 }
@@ -48,9 +48,9 @@ func (c *CLI) Run() error {
 
 	return function.Serve(
 		&Function{
-			log:                log,
-			excludeAnnotations: c.ExcludeAnnotations,
-			excludeLabels:      c.ExcludeLabels,
+			log:              log,
+			stripAnnotations: c.StripAnnotations,
+			stripLabels:      c.StripLabels,
 		},
 		function.Listen(c.Network, c.Address),
 		function.MTLSCertificates(c.TLSCertsDir),

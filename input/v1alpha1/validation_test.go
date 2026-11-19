@@ -185,13 +185,12 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			reason: "Mode All with no other fields is valid.",
 			in:     &PreserveResources{Mode: ModeAll},
 		},
-		"ValidAnnotatedWithExcludes": {
-			reason: "Unique entries in every exclude list are valid.",
+		"ValidAnnotatedWithLists": {
+			reason: "Unique entries in every list are valid.",
 			in: &PreserveResources{
-				Mode:               ModeAnnotated,
-				ExcludeResources:   []string{"a", "b"},
-				ExcludeAnnotations: []string{"example.com/a", "example.com/b"},
-				ExcludeLabels:      []string{"example.com/a"},
+				Mode:             ModeAnnotated,
+				ExcludeResources: []string{"a", "b"},
+				Strip:            &Strip{Annotations: []string{"example.com/a", "example.com/b"}, Labels: []string{"example.com/a"}},
 			},
 		},
 		"ValidIntended": {
@@ -233,36 +232,39 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			in:     &PreserveResources{Mode: ModeAll, ExcludeResources: []string{"a", "b", "a", "c", "b", "a"}},
 			want:   `duplicates in excludeResources: ["a" "b"]`,
 		},
-		"DuplicateExcludeAnnotations": {
-			reason: "Duplicates in excludeAnnotations should be reported.",
-			in:     &PreserveResources{Mode: ModeAll, ExcludeAnnotations: []string{"example.com/a", "example.com/a"}},
-			want:   `duplicates in excludeAnnotations: ["example.com/a"]`,
+		"DuplicateStripAnnotations": {
+			reason: "Duplicates in strip.annotations should be reported.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Annotations: []string{"example.com/a", "example.com/a"}}},
+			want:   `duplicates in strip.annotations: ["example.com/a"]`,
 		},
-		"DuplicateExcludeLabels": {
-			reason: "Duplicates in excludeLabels should be reported.",
-			in:     &PreserveResources{Mode: ModeAll, ExcludeLabels: []string{"example.com/a", "example.com/a"}},
-			want:   `duplicates in excludeLabels: ["example.com/a"]`,
+		"DuplicateStripLabels": {
+			reason: "Duplicates in strip.labels should be reported.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Labels: []string{"example.com/a", "example.com/a"}}},
+			want:   `duplicates in strip.labels: ["example.com/a"]`,
+		},
+		"EmptyStrip": {
+			reason: "An empty strip block is valid.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{}},
 		},
 		"SameKeyInDifferentLists": {
 			reason: "The lists are independent: the same string in two of them is not a duplicate.",
 			in: &PreserveResources{
-				Mode:               ModeAll,
-				ExcludeAnnotations: []string{"example.com/a"},
-				ExcludeLabels:      []string{"example.com/a"},
+				Mode:  ModeAll,
+				Strip: &Strip{Annotations: []string{"example.com/a"}, Labels: []string{"example.com/a"}},
 			},
 		},
-		"ExcludeProtectedAnnotations": {
-			reason: "The preserve and external-name annotations must always be copied, so they cannot be excluded.",
+		"StripProtectedAnnotations": {
+			reason: "The preserve and external-name annotations must always be copied, so they cannot be stripped.",
 			in: &PreserveResources{
-				Mode:               ModeAnnotated,
-				ExcludeAnnotations: []string{"crossplane.io/external-name", "example.com/a", AnnotationKeyPreserve},
+				Mode:  ModeAnnotated,
+				Strip: &Strip{Annotations: []string{"crossplane.io/external-name", "example.com/a", AnnotationKeyPreserve}},
 			},
-			want: `excludeAnnotations must not contain protected annotations: ` +
+			want: `strip.annotations must not contain protected annotations: ` +
 				`["crossplane.io/external-name" "preserveresources.fn.crossplane.io/preserve"]`,
 		},
 		"ProtectedKeyAsLabel": {
-			reason: "Only annotations are protected; a label with the same key may be excluded.",
-			in:     &PreserveResources{Mode: ModeAll, ExcludeLabels: []string{AnnotationKeyPreserve}},
+			reason: "Only annotations are protected; a label with the same key may be stripped.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Labels: []string{AnnotationKeyPreserve}}},
 		},
 		"MultipleErrors": {
 			reason: "Independent errors should all be reported at once, in order.",
@@ -270,12 +272,12 @@ func TestPreserveResourcesValidate(t *testing.T) {
 				Mode:              "Bogus",
 				IntendedResources: &IntendedResources{Source: "Inline"},
 				ExcludeResources:  []string{"x", "x"},
-				ExcludeLabels:     []string{"y", "y"},
+				Strip:             &Strip{Labels: []string{"y", "y"}},
 			},
 			want: `[unknown mode "Bogus"; must be one of ["All" "Annotated" "Intended"], ` +
 				`unknown intendedResources.source "Inline"; must be one of ["Context"], ` +
 				`duplicates in excludeResources: ["x"], ` +
-				`duplicates in excludeLabels: ["y"]]`,
+				`duplicates in strip.labels: ["y"]]`,
 		},
 	}
 

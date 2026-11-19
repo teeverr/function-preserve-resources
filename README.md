@@ -95,7 +95,7 @@ input:
     - some-other-resource
 ```
 
-### Not copying some annotations or labels
+### Stripping annotations or labels
 
 A preserved resource keeps its labels and annotations, except keys that other controllers write and remove on their
 own. A built-in list covers the known ones (e.g. a provider's `crossplane.io/external-create-*` annotations). Add more
@@ -105,16 +105,17 @@ keys if needed; this cannot remove built-in entries:
 input:
   apiVersion: preserveresources.fn.crossplane.io/v1alpha1
   kind: PreserveResources
-  excludeAnnotations:
-    - example.com/written-by-another-controller
-  excludeLabels: []
+  strip:
+    annotations:
+      - example.com/written-by-another-controller
+    labels: []
 ```
 
 These lists only change what is copied into a preserved resource. They do not affect which resources are preserved.
 
-To exclude keys in every composition that uses this function, set them on the function's deployment with a
-`DeploymentRuntimeConfig`. Use the `EXCLUDE_ANNOTATIONS` and `EXCLUDE_LABELS` environment variables (comma-separated),
-or the `--exclude-annotation` and `--exclude-label` flags:
+To strip keys in every composition that uses this function, set them on the function's deployment with a
+`DeploymentRuntimeConfig`. Use the `STRIP_ANNOTATIONS` and `STRIP_LABELS` environment variables (comma-separated), or
+the `--strip-annotation` and `--strip-label` flags:
 
 ```yaml
 apiVersion: pkg.crossplane.io/v1beta1
@@ -130,7 +131,7 @@ spec:
           containers:
             - name: package-runtime
               env:
-                - name: EXCLUDE_ANNOTATIONS
+                - name: STRIP_ANNOTATIONS
                   value: example.com/written-by-another-controller,example.com/another
 ---
 apiVersion: pkg.crossplane.io/v1
@@ -146,7 +147,7 @@ spec:
 The built-in list, the global list and the step input's list are merged. Each can only add keys.
 
 `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are always copied. Listing either in
-`excludeAnnotations` fails the step, and listing either in the global list stops the function at startup.
+`strip.annotations` fails the step, and listing either in the global list stops the function at startup.
 
 ### Inverting the logic
 
@@ -219,8 +220,9 @@ resources.
 |-----------------------------------|------------------------------------|----------------------------------------------------------|--------------------------------------------------------------------|
 | `mode`                            | `All` \| `Annotated` \| `Intended` | `All`                                                    | Which observed resources are candidates for preservation.          |
 | `excludeResources`                | `[]string`                         | `[]`                                                     | Composition resource names never preserved, regardless of mode.    |
-| `excludeAnnotations`              | `[]string`                         | `[]`                                                     | Annotation keys not copied into preserved resources, in addition to the built-in list. Must not contain `preserveresources.fn.crossplane.io/preserve` or `crossplane.io/external-name`. |
-| `excludeLabels`                   | `[]string`                         | `[]`                                                     | Label keys not copied into preserved resources, in addition to the built-in list. |
+| `strip`                           | object                             | —                                                        | Metadata keys not copied into preserved resources. Does not affect which resources are preserved. |
+| `strip.annotations`               | `[]string`                         | `[]`                                                     | Annotation keys not copied, in addition to the built-in and global lists. Must not contain `preserveresources.fn.crossplane.io/preserve` or `crossplane.io/external-name`. |
+| `strip.labels`                    | `[]string`                         | `[]`                                                     | Label keys not copied, in addition to the built-in and global lists. |
 | `intendedResources`               | object                             | —                                                        | Only allowed with `mode: Intended`; optional, all fields defaulted. |
 | `intendedResources.source`        | `Context`                          | `Context`                                                | Where the list of intended names comes from.                       |
 | `intendedResources.context`       | object                             | —                                                        | Options for `source: Context`. Forbidden for other sources.        |
@@ -237,7 +239,7 @@ Any other value (`"yes"`, `"True"`, `"1"`, `""`) fails the function step, so a t
 ### Function flags
 
 Set them as container args or environment variables through a `DeploymentRuntimeConfig` referenced by the
-`Function`'s `spec.runtimeConfigRef` (see [Not copying some annotations or labels](#not-copying-some-annotations-or-labels)).
+`Function`'s `spec.runtimeConfigRef` (see [Stripping annotations or labels](#stripping-annotations-or-labels)).
 
 | Flag                      | Environment variable    | Default | Description                                                                     |
 |---------------------------|-------------------------|---------|---------------------------------------------------------------------------------|
@@ -247,8 +249,8 @@ Set them as container args or environment variables through a `DeploymentRuntime
 | `--tls-certs-dir`         | `TLS_SERVER_CERTS_DIR`  | —       | Server certs and CA for mTLS. Set by Crossplane.                                |
 | `--insecure`              | —                       | `false` | Run without mTLS; `--tls-certs-dir` is ignored. For local development only.     |
 | `--max-recv-message-size` | `MAX_RECV_MESSAGE_SIZE` | `4`     | Maximum size of received messages, in MB.                                       |
-| `--exclude-annotation`    | `EXCLUDE_ANNOTATIONS`   | —       | Annotation keys never copied, added to the built-in list. Repeatable or comma-separated. Must not contain protected keys; the function refuses to start. |
-| `--exclude-label`         | `EXCLUDE_LABELS`        | —       | Label keys never copied, added to the built-in list. Repeatable or comma-separated. |
+| `--strip-annotation`      | `STRIP_ANNOTATIONS`     | —       | Annotation keys never copied, added to the built-in list. Repeatable or comma-separated. Must not contain protected keys; the function refuses to start. |
+| `--strip-label`           | `STRIP_LABELS`          | —       | Label keys never copied, added to the built-in list. Repeatable or comma-separated. |
 
 ### Validating inputs before deploying
 
@@ -270,10 +272,10 @@ Kept:
 - every other top-level field except `metadata` and `status`: `spec` for most kinds, but also e.g. `data` of a
   ConfigMap or Secret, `rules` of a Role
 - `metadata.name`, `metadata.namespace`
-- `metadata.labels` and `metadata.annotations`, except keys on the deny-lists: built-in, global (function flags) and
-  step input (`excludeLabels`, `excludeAnnotations`)
+- `metadata.labels` and `metadata.annotations`, except keys on the strip lists: built-in, global (function flags) and
+  step input (`strip.labels`, `strip.annotations`)
 
-The built-in annotation deny-list is `crossplane.io/external-create-pending`, `crossplane.io/external-create-succeeded`,
+The built-in annotation strip list is `crossplane.io/external-create-pending`, `crossplane.io/external-create-succeeded`,
 `crossplane.io/external-create-failed` and `kubectl.kubernetes.io/last-applied-configuration`. There are no built-in
 labels. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are always copied.
 
@@ -303,8 +305,8 @@ resources rendered directly in the composition.
 | `preserve.go` — `excluded`, `preserveAnnotation` | done                                    |
 | `preserve.go` — `intendedResources`              | done                                    |
 | `preserve.go` — `buildPreservedResource`         | done                                    |
-| `main.go` — global deny-list flags, wiring       | done                                    |
-| `preserve.go` — `union` (deny-list merge)        | done                                    |
+| `main.go` — global strip flags, wiring           | done                                    |
+| `preserve.go` — `union` (strip list merge)       | done                                    |
 | `preserve_test.go`                               | done                                    |
 | `fn_test.go`                                     | done                                    |
 | README — related functions                       | TODO                                    |

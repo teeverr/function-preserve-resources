@@ -99,18 +99,18 @@ func withoutKeys(m map[string]string, exclude map[string]struct{}) map[string]st
 //	    (spec for most kinds, but also data/binaryData/type for Secrets and
 //	    ConfigMaps, rules for Roles, subjects/roleRef for RoleBindings, ...)
 //	metadata.name, metadata.namespace (namespaced resources only)
-//	metadata.labels      except keys in ex.labels
-//	metadata.annotations except keys in ex.annotations
+//	metadata.labels      except keys in strip.labels
+//	metadata.annotations except keys in strip.annotations
 //
 // Everything else in metadata (uid, resourceVersion, generation,
 // creationTimestamp, managedFields, ownerReferences, ...) and status are
-// dropped. ex is the merged deny-list, see union.
+// dropped. strip holds the merged strip lists, see union.
 //
 // Copied values are deep copies, so the result shares no maps with o. Labels
 // or annotations that end up empty are omitted rather than written as {}.
 // Ready is left as the zero value, which is sent as READY_UNSPECIFIED, so
 // readiness is decided like for any other desired resource.
-func buildPreservedResource(o resource.ObservedComposed, ex excludedKeys) *resource.DesiredComposed {
+func buildPreservedResource(o resource.ObservedComposed, strip stripKeys) *resource.DesiredComposed {
 	cd := resource.NewDesiredComposed()
 
 	// Every top-level field except metadata and status: apiVersion, kind,
@@ -124,38 +124,38 @@ func buildPreservedResource(o resource.ObservedComposed, ex excludedKeys) *resou
 
 	cd.Resource.SetName(o.Resource.GetName())
 	cd.Resource.SetNamespace(o.Resource.GetNamespace()) // "" for cluster-scoped: no field is set
-	cd.Resource.SetLabels(withoutKeys(o.Resource.GetLabels(), ex.labels))
-	cd.Resource.SetAnnotations(withoutKeys(o.Resource.GetAnnotations(), ex.annotations))
+	cd.Resource.SetLabels(withoutKeys(o.Resource.GetLabels(), strip.labels))
+	cd.Resource.SetAnnotations(withoutKeys(o.Resource.GetAnnotations(), strip.annotations))
 
 	return cd
 }
 
-// builtinExcludeAnnotations are annotation keys that other controllers write
+// builtinStripAnnotations are annotation keys that other controllers write
 // and remove on their own. Copying them would make Crossplane co-own them and
 // could re-apply them after the owning controller removed them. See design.md,
 // decision 2.
 //
 //nolint:gochecknoglobals // effectively a constant; Go has no const slices.
-var builtinExcludeAnnotations = []string{
+var builtinStripAnnotations = []string{
 	"crossplane.io/external-create-pending",
 	"crossplane.io/external-create-succeeded",
 	"crossplane.io/external-create-failed",
 	"kubectl.kubernetes.io/last-applied-configuration",
 }
 
-// builtinExcludeLabels are label keys never copied. None are known yet.
+// builtinStripLabels are label keys never copied. None are known yet.
 //
 //nolint:gochecknoglobals // effectively a constant; Go has no const slices.
-var builtinExcludeLabels []string
+var builtinStripLabels []string
 
-// excludedKeys holds the merged label and annotation keys that are never
-// copied into a preserved resource.
-type excludedKeys struct {
+// stripKeys holds the merged label and annotation keys that are never copied
+// into a preserved resource.
+type stripKeys struct {
 	annotations map[string]struct{}
 	labels      map[string]struct{}
 }
 
-// union merges the deny-list layers (built-in, global flags, step input) into
+// union merges the strip list layers (built-in, global flags, step input) into
 // one set. A layer can only add keys, never remove one. Nil and empty layers
 // add nothing, and the result is never nil.
 //
@@ -164,7 +164,7 @@ type excludedKeys struct {
 // author), who cannot see or change each other's lists. Adding a key globally
 // must never break a composition that already lists it.
 //
-// Empty keys are skipped: a trailing comma in EXCLUDE_ANNOTATIONS yields "",
+// Empty keys are skipped: a trailing comma in STRIP_ANNOTATIONS yields "",
 // and no label or annotation has an empty key.
 func union(layers ...[]string) map[string]struct{} {
 	set := make(map[string]struct{})

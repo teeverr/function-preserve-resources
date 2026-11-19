@@ -245,12 +245,12 @@ func fromJSON(t *testing.T, j string) *composed.Unstructured {
 }
 
 func TestBuildPreservedResource(t *testing.T) {
-	defaults := excludedKeys{annotations: union(builtinExcludeAnnotations), labels: union(builtinExcludeLabels)}
+	defaults := stripKeys{annotations: union(builtinStripAnnotations), labels: union(builtinStripLabels)}
 
 	cases := map[string]struct {
 		reason string
 		o      string
-		ex     excludedKeys
+		strip  stripKeys
 		want   string
 	}{
 		"ManagedResource": {
@@ -275,7 +275,7 @@ func TestBuildPreservedResource(t *testing.T) {
 				"spec": {"forProvider": {"region": "eu-central-1", "tags": {"a": "b"}}},
 				"status": {"atProvider": {"arn": "arn:aws:s3:::cool-bucket-abc123"}}
 			}`,
-			ex: defaults,
+			strip: defaults,
 			want: `{
 				"apiVersion": "s3.aws.upbound.io/v1beta1",
 				"kind": "Bucket",
@@ -300,7 +300,7 @@ func TestBuildPreservedResource(t *testing.T) {
 				"binaryData": {"blob": "AAE="},
 				"immutable": true
 			}`,
-			ex: defaults,
+			strip: defaults,
 			want: `{
 				"apiVersion": "v1",
 				"kind": "ConfigMap",
@@ -318,7 +318,7 @@ func TestBuildPreservedResource(t *testing.T) {
 				"metadata": {"name": "r", "namespace": "ns"},
 				"rules": [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]
 			}`,
-			ex: defaults,
+			strip: defaults,
 			want: `{
 				"apiVersion": "rbac.authorization.k8s.io/v1",
 				"kind": "Role",
@@ -340,7 +340,7 @@ func TestBuildPreservedResource(t *testing.T) {
 				}},
 				"spec": {}
 			}`,
-			ex: defaults,
+			strip: defaults,
 			want: `{
 				"apiVersion": "s3.aws.upbound.io/v1beta1",
 				"kind": "Bucket",
@@ -348,8 +348,8 @@ func TestBuildPreservedResource(t *testing.T) {
 				"spec": {}
 			}`,
 		},
-		"DropsExcludedAnnotationsAndLabels": {
-			reason: "Keys in the merged deny-lists are not copied; the others are.",
+		"DropsStrippedAnnotationsAndLabels": {
+			reason: "Keys in the merged strip lists are not copied; the others are.",
 			o: `{
 				"apiVersion": "v1",
 				"kind": "ConfigMap",
@@ -359,9 +359,9 @@ func TestBuildPreservedResource(t *testing.T) {
 					"annotations": {"example.com/keep": "1", "example.com/drop": "1"}
 				}
 			}`,
-			ex: excludedKeys{
-				annotations: union(builtinExcludeAnnotations, []string{"example.com/drop"}),
-				labels:      union(builtinExcludeLabels, []string{"drop"}),
+			strip: stripKeys{
+				annotations: union(builtinStripAnnotations, []string{"example.com/drop"}),
+				labels:      union(builtinStripLabels, []string{"drop"}),
 			},
 			want: `{
 				"apiVersion": "v1",
@@ -380,7 +380,7 @@ func TestBuildPreservedResource(t *testing.T) {
 					"annotations": {"crossplane.io/external-create-pending": "2026-01-01T00:00:00Z"}
 				}
 			}`,
-			ex: excludedKeys{annotations: union(builtinExcludeAnnotations), labels: union([]string{"drop"})},
+			strip: stripKeys{annotations: union(builtinStripAnnotations), labels: union([]string{"drop"})},
 			want: `{
 				"apiVersion": "v1",
 				"kind": "ConfigMap",
@@ -395,7 +395,7 @@ func TestBuildPreservedResource(t *testing.T) {
 			// Ready stays the zero value, which the SDK sends as READY_UNSPECIFIED.
 			want := &resource.DesiredComposed{Resource: fromJSON(t, tc.want)}
 
-			got := buildPreservedResource(o, tc.ex)
+			got := buildPreservedResource(o, tc.strip)
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("%s\nbuildPreservedResource(...): -want, +got:\n%s", tc.reason, diff)
 			}
@@ -412,7 +412,7 @@ func TestBuildPreservedResourceDeepCopies(t *testing.T) {
 	}`)}
 	before := o.Resource.DeepCopy()
 
-	got := buildPreservedResource(o, excludedKeys{})
+	got := buildPreservedResource(o, stripKeys{})
 	if err := got.Resource.SetString("data.key", "changed"); err != nil {
 		t.Fatalf("cannot change preserved resource: %v", err)
 	}
@@ -449,7 +449,7 @@ func TestUnion(t *testing.T) {
 			want:   map[string]struct{}{"example.com/a": {}, "example.com/b": {}},
 		},
 		"EmptyKeysSkipped": {
-			reason: "Empty keys, e.g. from a trailing comma in EXCLUDE_ANNOTATIONS, are skipped.",
+			reason: "Empty keys, e.g. from a trailing comma in STRIP_ANNOTATIONS, are skipped.",
 			layers: [][]string{{"example.com/a", ""}, {""}},
 			want:   map[string]struct{}{"example.com/a": {}},
 		},

@@ -41,41 +41,6 @@ spec:
               may reject unrecognized values.
               More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
             type: string
-          excludeAnnotations:
-            description: |-
-              ExcludeAnnotations is a list of annotation keys that are not copied
-              into a preserved resource. It does not affect which resources are
-              preserved. Use it for annotations that another controller, such as a
-              provider, writes and removes on its own. Copying them would make
-              Crossplane apply them too, and could re-add one the controller has just
-              removed.
-
-              It extends, and cannot remove entries from, a built-in list of such
-              annotations.
-
-              It must not contain preserveresources.fn.crossplane.io/preserve or
-              crossplane.io/external-name: these are always copied, and listing either
-              is an error.
-            items:
-              type: string
-            type: array
-            x-kubernetes-list-type: set
-            x-kubernetes-validations:
-            - message: excludeAnnotations must not contain preserveresources.fn.crossplane.io/preserve
-                or crossplane.io/external-name
-              rule: '!self.exists(k, k in [''preserveresources.fn.crossplane.io/preserve'',
-                ''crossplane.io/external-name''])'
-          excludeLabels:
-            description: |-
-              ExcludeLabels is a list of label keys that are not copied into a
-              preserved resource. It does not affect which resources are preserved.
-
-              It extends, and cannot remove entries from, a built-in list of such
-              labels.
-            items:
-              type: string
-            type: array
-            x-kubernetes-list-type: set
           excludeResources:
             description: |-
               ExcludeResources is a list of composition resource names that are never
@@ -153,6 +118,40 @@ spec:
             - Annotated
             - Intended
             type: string
+          strip:
+            description: |-
+              Strip lists annotation and label keys that are removed from a
+              preserved resource. It does not affect which resources are preserved.
+            properties:
+              annotations:
+                description: |-
+                  Annotations is a list of annotation keys that are not copied into a
+                  preserved resource. Use it for annotations that another controller,
+                  such as a provider, writes and removes on its own. Copying them would
+                  make Crossplane apply them too, and could re-add one the controller has
+                  just removed.
+
+                  It must not contain preserveresources.fn.crossplane.io/preserve or
+                  crossplane.io/external-name: these are always copied, and listing either
+                  is an error.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+                x-kubernetes-validations:
+                - message: strip.annotations must not contain preserveresources.fn.crossplane.io/preserve
+                    or crossplane.io/external-name
+                  rule: '!self.exists(k, k in [''preserveresources.fn.crossplane.io/preserve'',
+                    ''crossplane.io/external-name''])'
+              labels:
+                description: |-
+                  Labels is a list of label keys that are not copied into a preserved
+                  resource.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+            type: object
         type: object
         x-kubernetes-validations:
         - message: intendedResources may only be set when mode is Intended

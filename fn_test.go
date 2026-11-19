@@ -43,7 +43,7 @@ var (
 
 	// The same resource as it should appear in the desired state once
 	// preserved: server-populated metadata and status are gone, everything
-	// else (including all annotations not on a deny-list) is kept.
+	// else (including all annotations not on a strip list) is kept.
 	desiredBucket = `{
 		"apiVersion": "s3.aws.upbound.io/v1beta1",
 		"kind": "Bucket",
@@ -291,13 +291,13 @@ func TestRunFunction(t *testing.T) {
 				},
 			},
 		},
-		"MergesDenyListLayers": {
-			reason: "Built-in, global (flag) and step-input deny-lists all apply.",
+		"MergesStripListLayers": {
+			reason: "Built-in, global (flag) and step-input strip lists all apply.",
 			args: args{
 				req: &fnv1.RunFunctionRequest{
 					Input: resource.MustStructObject(&v1alpha1.PreserveResources{
-						Mode:               v1alpha1.ModeAll,
-						ExcludeAnnotations: []string{"example.com/step"},
+						Mode:  v1alpha1.ModeAll,
+						Strip: &v1alpha1.Strip{Annotations: []string{"example.com/step"}},
 					}),
 					Observed: &fnv1.State{
 						Resources: map[string]*fnv1.Resource{"a": {Resource: instance("a", map[string]string{
@@ -481,7 +481,7 @@ func TestRunFunction(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			f := &Function{log: logging.NewNopLogger(), excludeAnnotations: []string{"example.com/global"}}
+			f := &Function{log: logging.NewNopLogger(), stripAnnotations: []string{"example.com/global"}}
 			rsp, err := f.RunFunction(tc.args.ctx, tc.args.req)
 
 			if diff := cmp.Diff(tc.want.rsp, rsp, protocmp.Transform()); diff != "" {

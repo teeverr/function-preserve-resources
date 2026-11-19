@@ -33,9 +33,9 @@ type Function struct {
 
 	log logging.Logger
 
-	// Global deny-lists from the CLI flags. See excludedKeys.
-	excludeAnnotations []string
-	excludeLabels      []string
+	// Global strip lists from the CLI flags. See stripKeys.
+	stripAnnotations []string
+	stripLabels      []string
 }
 
 // RunFunction observes the composed resources Crossplane already created for
@@ -87,9 +87,9 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 	}
 
 	// Built-in, global and step-input keys, merged once per request.
-	ex := excludedKeys{
-		annotations: union(builtinExcludeAnnotations, f.excludeAnnotations, in.ExcludeAnnotations),
-		labels:      union(builtinExcludeLabels, f.excludeLabels, in.ExcludeLabels),
+	strip := stripKeys{
+		annotations: union(builtinStripAnnotations, f.stripAnnotations, in.Strip.GetAnnotations()),
+		labels:      union(builtinStripLabels, f.stripLabels, in.Strip.GetLabels()),
 	}
 
 	f.log.Debug("Preserving resources", "mode", in.Mode, "observed", len(observed), "desired", len(desired))
@@ -105,7 +105,7 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 			continue
 		}
 
-		cd := buildPreservedResource(o, ex)
+		cd := buildPreservedResource(o, strip)
 
 		desired[name] = cd
 		preserved++
