@@ -283,8 +283,9 @@ Crossplane does not expose port 8080 by default. Scrape it with a `PodMonitor`, 
 
 ### Validating inputs before deploying
 
-The input CRD in `package/input/` is never installed, and the function validates its input at runtime. The CRD mirrors
-the same checks as enums and CEL rules, so `crossplane beta validate` can catch mistakes in CI:
+Crossplane installs the input CRD in `package/input/` with the function, but never validates pipeline inputs against
+it, so the function validates its input at runtime. The CRD mirrors the same checks as enums, limits and CEL rules, so
+`crossplane beta validate` can catch mistakes in CI:
 
 ```shell
 crossplane beta validate package/input/ path/to/composition.yaml

@@ -135,7 +135,9 @@ spec:
                   crossplane.io/external-name: these are always copied, and listing either
                   is an error.
                 items:
+                  maxLength: 317
                   type: string
+                maxItems: 64
                 type: array
                 x-kubernetes-list-type: set
                 x-kubernetes-validations:
@@ -148,7 +150,9 @@ spec:
                   Labels is a list of label keys that are not copied into a preserved
                   resource.
                 items:
+                  maxLength: 317
                   type: string
+                maxItems: 64
                 type: array
                 x-kubernetes-list-type: set
             type: object

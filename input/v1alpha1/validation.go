@@ -16,6 +16,15 @@ const (
 	// preservation in ModeAll and ModeAnnotated. Its value must be exactly
 	// "true" or "false".
 	AnnotationKeyPreserve = "preserveresources.fn.crossplane.io/preserve"
+
+	// MaxStripKeys is the maximum number of keys in strip.annotations and in
+	// strip.labels. Keep the MaxItems markers on Strip in sync.
+	MaxStripKeys = 64
+
+	// MaxKeyLength is the maximum length of a label or annotation key: a
+	// 253-character prefix, "/" and a 63-character name. Keep the
+	// items:MaxLength markers on Strip in sync.
+	MaxKeyLength = 317
 )
 
 // ProtectedAnnotations are annotation keys that are always copied into a
@@ -76,7 +85,8 @@ var sourceBlocks = map[IntendedResourcesSource]sourceBlock{
 func (s IntendedResourcesSource) IsValid() bool { _, ok := sourceBlocks[s]; return ok }
 
 // Default fills in the defaults that the input CRD declares but Crossplane
-// never applies, because it does not install the CRD. An empty Mode becomes
+// never applies: it installs the CRD with the package, but pipeline inputs are
+// not objects, so they are never validated or defaulted. An empty Mode becomes
 // ModeAll. In ModeIntended a missing IntendedResources block is created, since
 // all of its fields have defaults.
 //
@@ -95,9 +105,9 @@ func (in *PreserveResources) Default() {
 
 // Validate reports whether the input is consistent: Mode is known,
 // IntendedResources is only set in ModeIntended, IntendedResources itself is
-// valid, no list has duplicates, and Strip.Annotations contains no
-// ProtectedAnnotations. It enforces at runtime the
-// enums and CEL rules of the input CRD.
+// valid, no list has duplicates, the strip lists are within MaxStripKeys and
+// MaxKeyLength, and Strip.Annotations contains no ProtectedAnnotations. It
+// enforces at runtime the enums, limits and CEL rules of the input CRD.
 //
 // Those CRD rules never run in a cluster, but `crossplane beta validate`
 // evaluates them on pipeline inputs, so keep both in sync.
@@ -127,6 +137,22 @@ func (in *PreserveResources) Validate() error {
 	} {
 		if dups := duplicates(l.items); len(dups) > 0 {
 			errs = append(errs, errors.Errorf("duplicates in %s: %q", l.field, dups))
+		}
+	}
+	for _, l := range []struct {
+		field string
+		items []string
+	}{
+		{field: "strip.annotations", items: in.Strip.GetAnnotations()},
+		{field: "strip.labels", items: in.Strip.GetLabels()},
+	} {
+		if len(l.items) > MaxStripKeys {
+			errs = append(errs, errors.Errorf("%s has %d keys; must have at most %d", l.field, len(l.items), MaxStripKeys))
+		}
+		for _, k := range l.items {
+			if len(k) > MaxKeyLength {
+				errs = append(errs, errors.Errorf("%s contains a key longer than %d characters: %q", l.field, MaxKeyLength, k))
+			}
 		}
 	}
 	if p := Protected(in.Strip.GetAnnotations()); len(p) > 0 {

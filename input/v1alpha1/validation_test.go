@@ -1,12 +1,23 @@
 package v1alpha1
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/crossplane/function-sdk-go/errors"
 )
+
+// keys returns n distinct keys.
+func keys(n int) []string {
+	k := make([]string, n)
+	for i := range k {
+		k[i] = fmt.Sprintf("example.com/key-%d", i)
+	}
+	return k
+}
 
 // errString returns err.Error(), or "" for a nil error. Error messages are part
 // of the contract: they end up in the XR's conditions, so tests pin them.
@@ -261,6 +272,22 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			},
 			want: `strip.annotations must not contain protected annotations: ` +
 				`["crossplane.io/external-name" "preserveresources.fn.crossplane.io/preserve"]`,
+		},
+		"StripTooManyKeys": {
+			reason: "The strip lists are bounded, so that the input CRD's CEL rule stays within the API server's cost budget.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Labels: keys(MaxStripKeys + 1)}},
+			want:   `strip.labels has 65 keys; must have at most 64`,
+		},
+		"StripMaxKeys": {
+			reason: "Exactly MaxStripKeys keys of MaxKeyLength characters are valid.",
+			in: &PreserveResources{Mode: ModeAll, Strip: &Strip{
+				Annotations: append(keys(MaxStripKeys-1), strings.Repeat("a", MaxKeyLength)),
+			}},
+		},
+		"StripKeyTooLong": {
+			reason: "A key longer than any valid label or annotation key is rejected.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Annotations: []string{strings.Repeat("a", MaxKeyLength+1)}}},
+			want:   `strip.annotations contains a key longer than 317 characters: "` + strings.Repeat("a", MaxKeyLength+1) + `"`,
 		},
 		"ProtectedKeyAsLabel": {
 			reason: "Only annotations are protected; a label with the same key may be stripped.",

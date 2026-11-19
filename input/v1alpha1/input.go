@@ -94,6 +94,8 @@ type Strip struct {
 	// is an error.
 	//
 	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=317
 	// +kubebuilder:validation:XValidation:rule="!self.exists(k, k in ['preserveresources.fn.crossplane.io/preserve', 'crossplane.io/external-name'])",message="strip.annotations must not contain preserveresources.fn.crossplane.io/preserve or crossplane.io/external-name"
 	// +optional
 	Annotations []string `json:"annotations,omitempty"`
@@ -102,6 +104,8 @@ type Strip struct {
 	// resource.
 	//
 	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=317
 	// +optional
 	Labels []string `json:"labels,omitempty"`
 }

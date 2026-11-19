@@ -148,12 +148,18 @@ failure this function exists to prevent. A typo in the key must fail loudly.
 
 `PreserveResources.Default()` and `Validate()` (in `input/v1alpha1/validation.go`) enforce what the input CRD declares.
 
-**Why:** Crossplane never installs the input CRD. The Composition CRD stores `pipeline[].input` without a schema, and
-`request.GetInput` only unmarshals JSON. CRD defaults, enums and CEL rules never apply at runtime.
+**Why:** Crossplane installs the input CRD with the package, but never validates inputs against it. The Composition
+CRD stores `pipeline[].input` without a schema, and `request.GetInput` only unmarshals JSON. CRD defaults, enums and
+CEL rules never apply at runtime.
 
 The CRD in `package/input/` still mirrors every check as an enum or CEL rule: `crossplane beta validate` evaluates both
 on the inputs of Composition pipeline steps (verified with CLI v2.0.2), so CI can catch mistakes before deploying.
 `Validate` and the CRD rules must be kept in sync.
+
+Because the CRD is installed, the API server must accept it. It rejects CEL rules whose estimated cost exceeds the
+budget, so a list checked by a rule needs `MaxItems` and an item `MaxLength`. `strip.annotations` and `strip.labels`
+allow at most 64 keys of at most 317 characters (the longest valid key). `crossplane beta validate` does not estimate
+the cost; `kubectl apply --dry-run=server -f package/input/` does.
 
 `Validate` reports all independent problems at once as a flat list (`[a, b, c]`) using the SDK's `errors.Join`.
 Checks that only follow from an already reported problem are skipped (for example, the mode/intendedResources check
@@ -209,3 +215,4 @@ keeping state. A separate counter for fatal results is needed because they are s
 | 2026-11-18 | Kirill Sushkov | Global deny-lists via `--exclude-annotation`/`EXCLUDE_ANNOTATIONS` and `--exclude-label`/`EXCLUDE_LABELS`. `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are protected and cannot be excluded. Decision 7: the input CRD keeps CEL rules mirroring `Validate`, for `crossplane beta validate`. |
 | 2026-11-19 | Kirill Sushkov | Field names reviewed with colleagues: `excludeAnnotations`/`excludeLabels` → `strip.annotations`/`strip.labels`, and the global flags → `--strip-annotation`/`STRIP_ANNOTATIONS` and `--strip-label`/`STRIP_LABELS`. A separate verb keeps "which resources" (`excludeResources`) apart from "which keys" (`strip`). |
 | 2026-11-19 | Kirill Sushkov | Decision 9: aggregate Prometheus metrics (`decisions_total`, `fatal_results_total`) instead of events or conditions; `--metrics-address`/`METRICS_ADDRESS`. Per-XR metrics moved to open questions. |
+| 2026-11-19 | Kirill Sushkov | Decision 7: the input CRD is installed with the package after all, so the API server must accept it. Bounded `strip.annotations` and `strip.labels` (64 keys, 317 characters each) to keep the CEL rule within the cost budget, and `Validate` mirrors the bounds. Found on the first install in a cluster. |
