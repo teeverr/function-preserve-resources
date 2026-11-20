@@ -36,15 +36,8 @@ This adds a `Signed-off-by:` trailer with your name and email. Only a human can 
 
 ### AI-assisted contributions
 
-AI tools are welcome. If one helped write a commit, add a `Co-authored-by:` trailer for it, using the identity the tool
-recommends, for example:
-
-```text
-Fix exclude handling for namespaced resources
-
-Signed-off-by: Jane Doe <jane@example.com>
-Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
-```
+AI tools are welcome and need no disclosure. Don't add a `Co-authored-by:` trailer for them: it pollutes contributor
+statistics. This follows the [Crossplane AI contribution policy](https://github.com/crossplane/crossplane/blob/main/AI_POLICY.md).
 
 By signing off, you take responsibility for the whole change, including the AI-generated parts: you must understand
 it, have reviewed it and have tested it.
