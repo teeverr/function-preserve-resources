@@ -1,0 +1,93 @@
+# mode: Annotated. Preserves only resources annotated
+# preserveresources.fn.crossplane.io/preserve: "true".
+#
+# bucket-policy and bucket-versioning are only rendered while the bucket is
+# Ready. Only bucket-policy opts in, so only it survives while the bucket is not
+# Ready.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: example-annotated
+spec:
+  compositeTypeRef:
+    apiVersion: example.crossplane.io/v1beta1
+    kind: XR
+  mode: Pipeline
+  pipeline:
+    - step: bucket
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: Bucket
+            metadata:
+              annotations:
+                {{ setResourceNameAnnotation "bucket" }}
+            spec:
+              forProvider:
+                region: eu-central-1
+
+    - step: bucket-policy
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $bucket := get .observed.resources "bucket" }}
+            {{- if and $bucket (eq (getResourceCondition "Ready" $bucket).Status "True") }}
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: BucketPolicy
+            metadata:
+              annotations:
+                {{ setResourceNameAnnotation "bucket-policy" }}
+                preserveresources.fn.crossplane.io/preserve: "true"
+            spec:
+              forProvider:
+                region: eu-central-1
+            {{- end }}
+
+    - step: bucket-versioning
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $bucket := get .observed.resources "bucket" }}
+            {{- if and $bucket (eq (getResourceCondition "Ready" $bucket).Status "True") }}
+            ---
+            apiVersion: s3.aws.upbound.io/v1beta1
+            kind: BucketVersioning
+            metadata:
+              annotations:
+                {{ setResourceNameAnnotation "bucket-versioning" }}
+            spec:
+              forProvider:
+                region: eu-central-1
+                versioningConfiguration:
+                  - status: Enabled
+            {{- end }}
+
+    - step: preserve-resources
+      functionRef:
+        name: function-preserve-resources
+      input:
+        apiVersion: preserveresources.fn.crossplane.io/v1alpha1
+        kind: PreserveResources
+        mode: Annotated
+
+    - step: automatically-detect-ready-composed-resources
+      functionRef:
+        name: function-auto-ready

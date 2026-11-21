@@ -1,3 +1,8 @@
+# mode: All (the default). Preserves every existing resource unless it opts out.
+#
+# bucket-policy is only rendered while the bucket is Ready. debug-config is only
+# rendered while spec.debug is true, and opts out, so it is deleted as soon as
+# debug is turned off.
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition
 metadata:
@@ -8,11 +13,7 @@ spec:
     kind: XR
   mode: Pipeline
   pipeline:
-    # A typical conditional-rendering step: the "policy" resource is only
-    # rendered once its dependency is ready. On a reconcile where the condition
-    # is false, the policy is absent from the desired state - and Crossplane
-    # would delete it, were it not for the preserve step below.
-    - step: render-resources
+    - step: bucket
       functionRef:
         name: function-go-templating
       input:
@@ -26,38 +27,55 @@ spec:
             kind: Bucket
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: bucket
+                {{ setResourceNameAnnotation "bucket" }}
             spec:
               forProvider:
                 region: eu-central-1
 
-            {{- if .observed.composite.resource.spec.dependenciesReady }}
+    - step: bucket-policy
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $bucket := get .observed.resources "bucket" }}
+            {{- if and $bucket (eq (getResourceCondition "Ready" $bucket).Status "True") }}
             ---
             apiVersion: s3.aws.upbound.io/v1beta1
             kind: BucketPolicy
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: policy
+                {{ setResourceNameAnnotation "bucket-policy" }}
             spec:
               forProvider:
                 region: eu-central-1
             {{- end }}
 
-            # This one opts out of preservation: it is cheap to recreate and
-            # should always reflect the current template, never the last
-            # observed state.
+    - step: debug-config
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := getCompositeResource . }}
+            {{- if $xr.spec.debug }}
             ---
             apiVersion: v1
             kind: ConfigMap
             metadata:
               annotations:
-                gotemplating.fn.crossplane.io/composition-resource-name: transient-config
+                {{ setResourceNameAnnotation "debug-config" }}
                 preserveresources.fn.crossplane.io/preserve: "false"
             data:
-              rendered: "true"
+              logLevel: debug
+            {{- end }}
 
-    # Preserve everything Crossplane already created that the step above did
-    # not render this time around. Must come before auto-ready.
     - step: preserve-resources
       functionRef:
         name: function-preserve-resources
@@ -65,9 +83,9 @@ spec:
         apiVersion: preserveresources.fn.crossplane.io/v1alpha1
         kind: PreserveResources
         mode: All
-        # Never preserve this one, no matter what it is annotated with.
-        excludeResources:
-          - transient-config
+        # Same effect as the annotation on debug-config, without touching the resource:
+        # excludeResources:
+        #   - debug-config
 
     - step: automatically-detect-ready-composed-resources
       functionRef:

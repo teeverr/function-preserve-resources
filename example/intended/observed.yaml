@@ -1,0 +1,71 @@
+# What Crossplane already created: a cluster that is not Ready right now, and
+# three instances created while numInstances was 3.
+#
+# Expected outcome (make render EXAMPLE=intended):
+#
+#   cluster              -> rendered by its step
+#   cluster-instance-01  -> preserved  (intended, but not rendered while the cluster is not Ready)
+#   cluster-instance-02  -> preserved  (same)
+#   cluster-instance-03  -> not kept   (not intended since numInstances is 2, so Crossplane deletes it)
+#
+# Set the cluster's Ready condition to "True" and instances 01 and 02 are
+# rendered by their step instead; 03 is still not kept.
+apiVersion: docdb.aws.upbound.io/v1beta1
+kind: Cluster
+metadata:
+  name: example-xr-cluster
+  annotations:
+    crossplane.io/composition-resource-name: cluster
+    crossplane.io/external-name: example-xr-cluster
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "False"
+---
+apiVersion: docdb.aws.upbound.io/v1beta1
+kind: ClusterInstance
+metadata:
+  name: example-xr-cluster-instance-01
+  annotations:
+    crossplane.io/composition-resource-name: cluster-instance-01
+    crossplane.io/external-name: example-xr-cluster-instance-01
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: docdb.aws.upbound.io/v1beta1
+kind: ClusterInstance
+metadata:
+  name: example-xr-cluster-instance-02
+  annotations:
+    crossplane.io/composition-resource-name: cluster-instance-02
+    crossplane.io/external-name: example-xr-cluster-instance-02
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: docdb.aws.upbound.io/v1beta1
+kind: ClusterInstance
+metadata:
+  name: example-xr-cluster-instance-03
+  annotations:
+    crossplane.io/composition-resource-name: cluster-instance-03
+    crossplane.io/external-name: example-xr-cluster-instance-03
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"

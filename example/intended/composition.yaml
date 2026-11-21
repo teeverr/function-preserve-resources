@@ -1,0 +1,94 @@
+# mode: Intended. Tells a resource that is temporarily not rendered apart from
+# one that was removed.
+#
+# The instances are only rendered while the cluster is Ready. The first step
+# publishes the names of the resources that should exist for the current
+# numInstances. The preserve step keeps those, and lets Crossplane delete the
+# rest, e.g. after scaling down.
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: example-intended
+spec:
+  compositeTypeRef:
+    apiVersion: example.crossplane.io/v1beta1
+    kind: XR
+  mode: Pipeline
+  pipeline:
+    - step: intended-resources
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := getCompositeResource . }}
+            {{- $intended := list "cluster" }}
+            {{- range $i := until (int $xr.spec.numInstances) }}
+              {{- $intended = append $intended (printf "cluster-instance-%02d" (add $i 1)) }}
+            {{- end }}
+            ---
+            apiVersion: meta.gotemplating.fn.crossplane.io/v1alpha1
+            kind: Context
+            data:
+              "preserveresources.fn.crossplane.io/intended-resources": {{ $intended | toJson }}
+
+    - step: cluster
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            ---
+            apiVersion: docdb.aws.upbound.io/v1beta1
+            kind: Cluster
+            metadata:
+              annotations:
+                {{ setResourceNameAnnotation "cluster" }}
+            spec:
+              forProvider:
+                region: eu-central-1
+                engine: docdb
+
+    - step: cluster-instances
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := getCompositeResource . }}
+            {{- $cluster := get .observed.resources "cluster" }}
+            {{- if and $cluster (eq (getResourceCondition "Ready" $cluster).Status "True") }}
+            {{- range $i := until (int $xr.spec.numInstances) }}
+            ---
+            apiVersion: docdb.aws.upbound.io/v1beta1
+            kind: ClusterInstance
+            metadata:
+              annotations:
+                {{ setResourceNameAnnotation (printf "cluster-instance-%02d" (add $i 1)) }}
+            spec:
+              forProvider:
+                region: eu-central-1
+                instanceClass: db.t3.medium
+            {{- end }}
+            {{- end }}
+
+    - step: preserve-resources
+      functionRef:
+        name: function-preserve-resources
+      input:
+        apiVersion: preserveresources.fn.crossplane.io/v1alpha1
+        kind: PreserveResources
+        mode: Intended
+
+    - step: automatically-detect-ready-composed-resources
+      functionRef:
+        name: function-auto-ready

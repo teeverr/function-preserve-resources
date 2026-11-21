@@ -1,0 +1,8 @@
+apiVersion: example.crossplane.io/v1beta1
+kind: XR
+metadata:
+  name: example-xr
+spec:
+  # Three instances exist (see observed.yaml), and this was just scaled down
+  # from 3 to 2.
+  numInstances: 2

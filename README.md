@@ -2,17 +2,17 @@
 
 [![CI](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml/badge.svg)](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml)
 
-**Crossplane deletes what your pipeline forgets to render. This function makes it remember.**
+This [composition function][functions] keeps composed resources that already exist when an earlier pipeline step
+stops rendering them, so that Crossplane doesn't delete them.
 
-A [composition function][functions] that keeps composed resources that already exist when an earlier step stops
-rendering them: a dependency briefly not Ready, a status field gone during a provider outage, an `if` that went false.
-Append one step to the pipeline and a transient blip can no longer delete a production database.
+Features:
 
-- **One step, no lists.** Preserves every existing resource by default. No per-composition template to copy.
-- **Never overrides your pipeline.** It only adds resources that are missing; whatever earlier steps render wins.
-- **Scale-down still works.** `mode: Intended` keeps gated resources but lets retired ones go, e.g. instances 3 → 2.
-- **Fails closed.** A typo in an annotation or a missing list fails the step instead of deleting something.
-- **Observable.** Prometheus metrics show what is preserved and why, without flooding events.
+- Preserves every existing resource by default. Opt resources out by annotation or by name.
+- Only adds missing resources; what earlier steps render is never changed.
+- `mode: Intended` keeps resources that are temporarily not rendered, and still lets removed ones be deleted, e.g. after
+  scaling down.
+- Invalid configuration fails the step instead of deleting anything.
+- Prometheus metrics show what is preserved and why.
 
 > **Status: alpha.** The `v1alpha1` input may still change. Design decisions are recorded in [design.md](design.md).
 
@@ -229,6 +229,9 @@ input:
 If the context key is missing, the function fails instead of preserving nothing, so a typo cannot delete gated
 resources.
 
+[`example/intended/`](example/intended/) shows the whole setup: instances gated on the cluster being Ready, scaled down
+from 3 to 2.
+
 ### Input reference
 
 | Field                             | Type                               | Default                                                  | Description                                                        |
@@ -357,26 +360,21 @@ make reviewable        # every check CI runs: tidy, generated files, lint, tests
 # Terminal 1
 make run               # go run . --insecure --debug --address=:9443
 # Terminal 2
-make render            # crossplane render against the local process
-make render-isolated   # same, but without pulling any other function images
+make render                      # render example/basic/ against the local process
+make render EXAMPLE=intended     # or example/annotated/, example/intended/
 
 make image             # build the runtime image
 make xpkg              # build the Crossplane package
 ```
 
-`make render` uses `example/basic/`, which reproduces the problem above: `spec.dependenciesReady: false` means the
-template does not render the `policy` resource, but `observed.yaml` says it exists. `policy` appears in the rendered
-output; `transient-config` does not.
+Each example has an `observed.yaml` with what Crossplane already created, and lists the expected outcome at the top:
 
-`make render-isolated` uses `example/preserve-only/`, whose pipeline contains only this function. `crossplane render`
-starts *every* function listed in the file it is given, so the basic example needs to pull the go-templating image; the
-isolated one needs no network at all. Expected outcome:
+| Example                                     | Mode        | Shows                                                               |
+|---------------------------------------------|-------------|---------------------------------------------------------------------|
+| [`basic`](example/basic/)                   | `All`       | A resource gated on readiness is preserved; an opted-out one is not. |
+| [`annotated`](example/annotated/)           | `Annotated` | Only the resource annotated `preserve: "true"` is preserved.        |
+| [`intended`](example/intended/)             | `Intended`  | Gated instances are preserved; an instance removed by scaling down is not. |
 
-| Observed resource  | Preserved? | Why                                   |
-|--------------------|------------|---------------------------------------|
-| `bucket`           | yes        | nothing excludes it                   |
-| `policy`           | yes        | nothing excludes it                   |
-| `transient-config` | no         | listed in the composition's `excludeResources` |
-| `opted-out`        | no         | annotated `preserve: "false"`         |
+`crossplane render` pulls the function-go-templating and function-auto-ready images.
 
 [functions]: https://docs.crossplane.io/latest/concepts/compositions/#use-composition-functions

@@ -17,8 +17,7 @@ Fixes #
 ### How has this been tested?
 
 <!--
-Describe the testing you did: unit tests, `make render` or
-`make render-isolated` output, or a real Crossplane cluster.
+Describe the testing you did: unit tests, `make render` output, or a real Crossplane cluster.
 -->
 
 ### Checklist
@@ -26,5 +25,4 @@ Describe the testing you did: unit tests, `make render` or
 - [ ] I ran `make reviewable` and it passes.
 - [ ] I added or updated tests for any behaviour change.
 - [ ] I updated the docs this pull request makes outdated (`README.md`, `design.md`, examples) and added a `CHANGELOG.md` entry, or checked that none are needed.
-- [ ] Every commit is signed off (`git commit -s`).
 - [ ] I understand every line of this change and have reviewed and tested it myself.

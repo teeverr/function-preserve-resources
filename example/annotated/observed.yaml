@@ -1,0 +1,52 @@
+# What Crossplane already created. The bucket is not Ready right now.
+#
+# Expected outcome (make render EXAMPLE=annotated):
+#
+#   bucket             -> rendered by its step
+#   bucket-policy      -> preserved  (annotated preserve: "true")
+#   bucket-versioning  -> not kept   (not annotated, so Crossplane deletes it)
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: Bucket
+metadata:
+  name: example-xr-bucket
+  annotations:
+    crossplane.io/composition-resource-name: bucket
+    crossplane.io/external-name: example-xr-bucket
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "False"
+---
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: BucketPolicy
+metadata:
+  name: example-xr-bucket-policy
+  annotations:
+    crossplane.io/composition-resource-name: bucket-policy
+    crossplane.io/external-name: example-xr-bucket-policy
+    preserveresources.fn.crossplane.io/preserve: "true"
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: BucketVersioning
+metadata:
+  name: example-xr-bucket-versioning
+  annotations:
+    crossplane.io/composition-resource-name: bucket-versioning
+    crossplane.io/external-name: example-xr-bucket-versioning
+spec:
+  forProvider:
+    region: eu-central-1
+status:
+  conditions:
+    - type: Ready
+      status: "True"

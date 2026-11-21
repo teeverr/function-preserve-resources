@@ -11,6 +11,7 @@ VERSION         ?= $(shell git describe --tags --always --dirty 2>/dev/null || e
 
 # Address the function listens on in development.
 DEV_ADDRESS     ?= :9443
+EXAMPLE         ?= basic
 
 .DEFAULT_GOAL := help
 
@@ -50,22 +51,13 @@ reviewable: tidy verify-generate lint test
 run:
 	go run . --insecure --debug --address=$(DEV_ADDRESS)
 
-## render: render the basic example against a locally running function
+## render: render an example against a locally running function; EXAMPLE=basic|annotated|intended
 render:
 	crossplane render \
-		example/basic/xr.yaml \
-		example/basic/composition.yaml \
+		example/$(EXAMPLE)/xr.yaml \
+		example/$(EXAMPLE)/composition.yaml \
 		example/.dev/functions.yaml \
-		--observed-resources=example/basic/observed.yaml \
-		-r
-
-## render-isolated: render the preserve-only example (no other function images needed)
-render-isolated:
-	crossplane render \
-		example/preserve-only/xr.yaml \
-		example/preserve-only/composition.yaml \
-		example/.dev/functions-isolated.yaml \
-		--observed-resources=example/preserve-only/observed.yaml \
+		--observed-resources=example/$(EXAMPLE)/observed.yaml \
 		-r
 
 ## image: build the function runtime image
@@ -87,4 +79,4 @@ push:
 clean:
 	rm -f ./function ./$(IMAGE).xpkg
 
-.PHONY: help generate build test lint tidy verify-generate reviewable run render render-isolated image xpkg push clean
+.PHONY: help generate build test lint tidy verify-generate reviewable run render image xpkg push clean
