@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format is based on
 - Input API `preserveresources.fn.crossplane.io/v1alpha1` `PreserveResources`: modes `All`, `Annotated` and
   `Intended`, `excludeResources`, `strip.annotations`, `strip.labels`, and `intendedResources` read from the
   pipeline context.
+- `strip.annotationRegexps` and `strip.labelRegexps`: strip annotation and label keys that match RE2 regexps.
 - Defaulting and validation of the input in code, reporting all problems at once.
 - Global strip lists for copied annotations and labels: `--strip-annotation`/`STRIP_ANNOTATIONS` and
   `--strip-label`/`STRIP_LABELS`, merged with a built-in list and the step input. `preserveresources.fn.crossplane.io/preserve`

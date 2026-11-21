@@ -53,6 +53,13 @@ The label and annotation strip list is the union of three layers, each of which 
    `STRIP_ANNOTATIONS` and `STRIP_LABELS` environment variables, typically via a `DeploymentRuntimeConfig`;
 3. `strip.annotations` and `strip.labels` in the step input.
 
+The step input can also strip keys by pattern: `strip.annotationRegexps` and `strip.labelRegexps` take RE2
+expressions, each matched against the whole key (`^(?:...)$`), so `example\.com/.*` doesn't also match
+`other.example.com/...`. They are separate fields rather than regexps in the key lists, so that an exact key stays exact
+(`.` in a key would otherwise match any character). A regexp that matches a protected annotation is an error, like
+listing it. The CRD can't check that a regexp compiles or what it matches, so only `Validate` does. There are no
+global regexp flags yet.
+
 **Why all top-level fields:** in Kubernetes, every top-level field except `apiVersion`, `kind`, `metadata` and `status`
 is user input, and many kinds have no `spec` (ConfigMap and Secret `data`, Role `rules`, RoleBinding `subjects` and
 `roleRef`). Crossplane v2 can compose any of them.
@@ -226,7 +233,6 @@ Upstream requests to keep resources a step stopped rendering were closed as stal
   `max by` XR across replicas)? Aggregate metrics tell that something is preserved, not where.
 - Verify decision 2 on a real cluster: a co-owned annotation removed by a provider's update is re-applied. (Server-side
   apply removing the labels and annotations that a preserved resource omits is verified.)
-- Should `strip.annotations` and `strip.labels` support prefixes such as `example.com/*`?
 
 ## Changes
 
@@ -242,3 +248,4 @@ Upstream requests to keep resources a step stopped rendering were closed as stal
 | 2026-11-19 | Kirill Sushkov | Decision 9: aggregate Prometheus metrics (`decisions_total`, `fatal_results_total`) instead of events or conditions; `--metrics-address`/`METRICS_ADDRESS`. Per-XR metrics moved to open questions. |
 | 2026-11-19 | Kirill Sushkov | Decision 7: the input CRD is installed with the package after all, so the API server must accept it. Bounded `strip.annotations` and `strip.labels` (64 keys, 317 characters each) to keep the CEL rule within the cost budget, and `Validate` mirrors the bounds. Found on the first install in a cluster. |
 | 2026-11-20 | Kirill Sushkov | Decision 3: new decision `deleting`. Nothing is preserved while the XR is being deleted, and a resource that is being deleted is not copied back, for function-controlled deletion (alpha, v2.5). Decision 10: related functions and why a separate function. |
+| 2026-11-21 | Kirill Sushkov | Decision 2: `strip.annotationRegexps` and `strip.labelRegexps` strip keys matching RE2 regexps (whole key). Resolves the open question about prefixes. |

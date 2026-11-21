@@ -2,6 +2,7 @@ package v1alpha1
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
@@ -25,6 +26,11 @@ const (
 	// 253-character prefix, "/" and a 63-character name. Keep the
 	// items:MaxLength markers on Strip in sync.
 	MaxKeyLength = 317
+
+	// MaxRegexpLength is the maximum length of an expression in
+	// strip.annotationRegexps and strip.labelRegexps. Keep the
+	// items:MaxLength markers on Strip in sync.
+	MaxRegexpLength = 1024
 )
 
 // ProtectedAnnotations are annotation keys that are always copied into a
@@ -50,6 +56,21 @@ func Protected(keys []string) []string {
 		}
 	}
 	return found
+}
+
+// CompileRegexps compiles each expression so that it must match a whole key,
+// as if wrapped in ^(?:...)$. The input regexp lists use this, so that
+// example.com/.* does not also match other.example.com/foo.
+func CompileRegexps(exprs []string) ([]*regexp.Regexp, error) {
+	res := make([]*regexp.Regexp, 0, len(exprs))
+	for _, e := range exprs {
+		re, err := regexp.Compile("^(?:" + e + ")$")
+		if err != nil {
+			return nil, errors.Wrapf(err, "invalid regexp %q", e)
+		}
+		res = append(res, re)
+	}
+	return res, nil
 }
 
 // Modes lists every valid Mode. Add new Mode constants here too.
@@ -105,9 +126,11 @@ func (in *PreserveResources) Default() {
 
 // Validate reports whether the input is consistent: Mode is known,
 // IntendedResources is only set in ModeIntended, IntendedResources itself is
-// valid, no list has duplicates, the strip lists are within MaxStripKeys and
-// MaxKeyLength, and Strip.Annotations contains no ProtectedAnnotations. It
-// enforces at runtime the enums, limits and CEL rules of the input CRD.
+// valid, no list has duplicates, the strip lists are within MaxStripKeys,
+// MaxKeyLength and MaxRegexpLength, every strip regexp compiles, and neither
+// Strip.Annotations nor Strip.AnnotationRegexps covers a ProtectedAnnotation.
+// It enforces at runtime the enums, limits and CEL rules of the input CRD. The
+// regexp checks have no CRD counterpart.
 //
 // Those CRD rules never run in a cluster, but `crossplane beta validate`
 // evaluates them on pipeline inputs, so keep both in sync.
@@ -134,6 +157,8 @@ func (in *PreserveResources) Validate() error {
 		{field: "excludeResources", items: in.ExcludeResources},
 		{field: "strip.annotations", items: in.Strip.GetAnnotations()},
 		{field: "strip.labels", items: in.Strip.GetLabels()},
+		{field: "strip.annotationRegexps", items: in.Strip.GetAnnotationRegexps()},
+		{field: "strip.labelRegexps", items: in.Strip.GetLabelRegexps()},
 	} {
 		if dups := duplicates(l.items); len(dups) > 0 {
 			errs = append(errs, errors.Errorf("duplicates in %s: %q", l.field, dups))
@@ -158,8 +183,41 @@ func (in *PreserveResources) Validate() error {
 	if p := Protected(in.Strip.GetAnnotations()); len(p) > 0 {
 		errs = append(errs, errors.Errorf("strip.annotations must not contain protected annotations: %q", p))
 	}
+	errs = append(errs, validateRegexps("strip.annotationRegexps", in.Strip.GetAnnotationRegexps(), ProtectedAnnotations)...)
+	errs = append(errs, validateRegexps("strip.labelRegexps", in.Strip.GetLabelRegexps(), nil)...)
 
 	return errors.Join(errs...)
+}
+
+// validateRegexps reports a list longer than MaxStripKeys, and every
+// expression that is longer than MaxRegexpLength, does not compile, or matches
+// one of the protected keys.
+func validateRegexps(field string, exprs []string, protected []string) []error {
+	var errs []error
+	if len(exprs) > MaxStripKeys {
+		errs = append(errs, errors.Errorf("%s has %d regexps; must have at most %d", field, len(exprs), MaxStripKeys))
+	}
+	for _, e := range exprs {
+		if len(e) > MaxRegexpLength {
+			errs = append(errs, errors.Errorf("%s contains a regexp longer than %d characters: %q", field, MaxRegexpLength, e))
+			continue
+		}
+		res, err := CompileRegexps([]string{e})
+		if err != nil {
+			errs = append(errs, errors.Wrapf(err, "%s", field))
+			continue
+		}
+		var matched []string
+		for _, k := range protected {
+			if res[0].MatchString(k) {
+				matched = append(matched, k)
+			}
+		}
+		if len(matched) > 0 {
+			errs = append(errs, errors.Errorf("%s: regexp %q matches protected annotations: %q", field, e, matched))
+		}
+	}
+	return errs
 }
 
 // duplicates returns every item that appears more than once in items, each

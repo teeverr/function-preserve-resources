@@ -289,6 +289,46 @@ func TestPreserveResourcesValidate(t *testing.T) {
 			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Annotations: []string{strings.Repeat("a", MaxKeyLength+1)}}},
 			want:   `strip.annotations contains a key longer than 317 characters: "` + strings.Repeat("a", MaxKeyLength+1) + `"`,
 		},
+		"StripRegexps": {
+			reason: "Valid regexps that match no protected annotation are valid.",
+			in: &PreserveResources{Mode: ModeAll, Strip: &Strip{
+				AnnotationRegexps: []string{`example\.com/.*`, `.*\.internal`},
+				LabelRegexps:      []string{`.*`},
+			}},
+		},
+		"StripRegexpInvalid": {
+			reason: "A regexp that does not compile is rejected.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{LabelRegexps: []string{`example.com/(`}}},
+			want:   "strip.labelRegexps: invalid regexp \"example.com/(\": error parsing regexp: missing closing ): `^(?:example.com/()$`",
+		},
+		"StripRegexpMatchesProtected": {
+			reason: "A regexp may not strip a protected annotation, just like an exact key.",
+			in: &PreserveResources{Mode: ModeAll, Strip: &Strip{
+				AnnotationRegexps: []string{`example\.com/.*`, `crossplane\.io/.*`, `.*`},
+			}},
+			want: `[strip.annotationRegexps: regexp "crossplane\\.io/.*" matches protected annotations: ["crossplane.io/external-name"], ` +
+				`strip.annotationRegexps: regexp ".*" matches protected annotations: ` +
+				`["preserveresources.fn.crossplane.io/preserve" "crossplane.io/external-name"]]`,
+		},
+		"StripRegexpIsAnchored": {
+			reason: "Regexps must match the whole key, so a regexp that only matches part of a protected key is valid.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{AnnotationRegexps: []string{`external-name`, `crossplane\.io`}}},
+		},
+		"DuplicateStripRegexps": {
+			reason: "Duplicates in a regexp list should be reported.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{AnnotationRegexps: []string{`a.*`, `a.*`}}},
+			want:   `duplicates in strip.annotationRegexps: ["a.*"]`,
+		},
+		"StripTooManyRegexps": {
+			reason: "The regexp lists are bounded like the key lists.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{LabelRegexps: keys(MaxStripKeys + 1)}},
+			want:   `strip.labelRegexps has 65 regexps; must have at most 64`,
+		},
+		"StripRegexpTooLong": {
+			reason: "A regexp longer than MaxRegexpLength is rejected.",
+			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{LabelRegexps: []string{strings.Repeat("a", MaxRegexpLength+1)}}},
+			want:   `strip.labelRegexps contains a regexp longer than 1024 characters: "` + strings.Repeat("a", MaxRegexpLength+1) + `"`,
+		},
 		"ProtectedKeyAsLabel": {
 			reason: "Only annotations are protected; a label with the same key may be stripped.",
 			in:     &PreserveResources{Mode: ModeAll, Strip: &Strip{Labels: []string{AnnotationKeyPreserve}}},

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"slices"
 
 	"github.com/crossplane/function-sdk-go/errors"
@@ -113,12 +114,15 @@ func decide(name resource.Name, o resource.ObservedComposed, desired map[resourc
 	}
 }
 
-// withoutKeys returns m without the keys in exclude, or nil if nothing is left,
-// so that no empty labels/annotations map is written.
-func withoutKeys(m map[string]string, exclude map[string]struct{}) map[string]string {
+// withoutKeys returns m without the keys in exclude or matching excludeRegexps,
+// or nil if nothing is left, so that no empty labels/annotations map is written.
+func withoutKeys(m map[string]string, exclude map[string]struct{}, excludeRegexps []*regexp.Regexp) map[string]string {
 	var out map[string]string
 	for k, v := range m {
 		if _, ok := exclude[k]; ok {
+			continue
+		}
+		if slices.ContainsFunc(excludeRegexps, func(re *regexp.Regexp) bool { return re.MatchString(k) }) {
 			continue
 		}
 		if out == nil {
@@ -150,8 +154,8 @@ func withoutKeys(m map[string]string, exclude map[string]struct{}) map[string]st
 //	    (spec for most kinds, but also data/binaryData/type for Secrets and
 //	    ConfigMaps, rules for Roles, subjects/roleRef for RoleBindings, ...)
 //	metadata.name, metadata.namespace (namespaced resources only)
-//	metadata.labels      except keys in strip.labels
-//	metadata.annotations except keys in strip.annotations
+//	metadata.labels      except keys in or matching the label strip lists
+//	metadata.annotations except keys in or matching the annotation strip lists
 //
 // Everything else in metadata (uid, resourceVersion, generation,
 // creationTimestamp, managedFields, ownerReferences, ...) and status are
@@ -175,8 +179,8 @@ func buildPreservedResource(o resource.ObservedComposed, strip stripKeys) *resou
 
 	cd.Resource.SetName(o.Resource.GetName())
 	cd.Resource.SetNamespace(o.Resource.GetNamespace()) // "" for cluster-scoped: no field is set
-	cd.Resource.SetLabels(withoutKeys(o.Resource.GetLabels(), strip.labels))
-	cd.Resource.SetAnnotations(withoutKeys(o.Resource.GetAnnotations(), strip.annotations))
+	cd.Resource.SetLabels(withoutKeys(o.Resource.GetLabels(), strip.labels, strip.labelRegexps))
+	cd.Resource.SetAnnotations(withoutKeys(o.Resource.GetAnnotations(), strip.annotations, strip.annotationRegexps))
 
 	return cd
 }
@@ -199,11 +203,13 @@ var builtinStripAnnotations = []string{
 //nolint:gochecknoglobals // effectively a constant; Go has no const slices.
 var builtinStripLabels []string
 
-// stripKeys holds the merged label and annotation keys that are never copied
-// into a preserved resource.
+// stripKeys holds the merged label and annotation keys, and the step input's
+// regexps, that are never copied into a preserved resource.
 type stripKeys struct {
-	annotations map[string]struct{}
-	labels      map[string]struct{}
+	annotations       map[string]struct{}
+	labels            map[string]struct{}
+	annotationRegexps []*regexp.Regexp
+	labelRegexps      []*regexp.Regexp
 }
 
 // union merges the strip list layers (built-in, global flags, step input) into

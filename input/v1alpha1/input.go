@@ -81,7 +81,8 @@ type PreserveResources struct {
 
 // Strip lists metadata keys that are not copied into a preserved resource.
 // Each list extends, and cannot remove entries from, a built-in list and the
-// global lists set through the Function's flags.
+// global lists set through the Function's flags. A key is stripped if it is
+// in a key list or matches a regexp list.
 type Strip struct {
 	// Annotations is a list of annotation keys that are not copied into a
 	// preserved resource. Use it for annotations that another controller,
@@ -108,6 +109,30 @@ type Strip struct {
 	// +kubebuilder:validation:items:MaxLength=317
 	// +optional
 	Labels []string `json:"labels,omitempty"`
+
+	// AnnotationRegexps is a list of regular expressions (RE2 syntax). An
+	// annotation whose key matches any of them is not copied into a preserved
+	// resource. Each expression must match the whole key, as if wrapped in
+	// ^(?:...)$, so example\.com/.* strips every key with that prefix.
+	//
+	// No expression may match preserveresources.fn.crossplane.io/preserve or
+	// crossplane.io/external-name: these are always copied.
+	//
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=1024
+	// +optional
+	AnnotationRegexps []string `json:"annotationRegexps,omitempty"`
+
+	// LabelRegexps is a list of regular expressions (RE2 syntax). A label
+	// whose key matches any of them is not copied into a preserved resource.
+	// Each expression must match the whole key, as if wrapped in ^(?:...)$.
+	//
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=1024
+	// +optional
+	LabelRegexps []string `json:"labelRegexps,omitempty"`
 }
 
 // GetAnnotations returns s.Annotations, or nil if s is nil.
@@ -124,6 +149,22 @@ func (s *Strip) GetLabels() []string {
 		return nil
 	}
 	return s.Labels
+}
+
+// GetAnnotationRegexps returns s.AnnotationRegexps, or nil if s is nil.
+func (s *Strip) GetAnnotationRegexps() []string {
+	if s == nil {
+		return nil
+	}
+	return s.AnnotationRegexps
+}
+
+// GetLabelRegexps returns s.LabelRegexps, or nil if s is nil.
+func (s *Strip) GetLabelRegexps() []string {
+	if s == nil {
+		return nil
+	}
+	return s.LabelRegexps
 }
 
 // A Mode determines which observed resources are candidates for preservation.

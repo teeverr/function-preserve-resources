@@ -123,6 +123,21 @@ spec:
               Strip lists annotation and label keys that are removed from a
               preserved resource. It does not affect which resources are preserved.
             properties:
+              annotationRegexps:
+                description: |-
+                  AnnotationRegexps is a list of regular expressions (RE2 syntax). An
+                  annotation whose key matches any of them is not copied into a preserved
+                  resource. Each expression must match the whole key, as if wrapped in
+                  ^(?:...)$, so example\.com/.* strips every key with that prefix.
+
+                  No expression may match preserveresources.fn.crossplane.io/preserve or
+                  crossplane.io/external-name: these are always copied.
+                items:
+                  maxLength: 1024
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
               annotations:
                 description: |-
                   Annotations is a list of annotation keys that are not copied into a
@@ -145,6 +160,17 @@ spec:
                     or crossplane.io/external-name
                   rule: '!self.exists(k, k in [''preserveresources.fn.crossplane.io/preserve'',
                     ''crossplane.io/external-name''])'
+              labelRegexps:
+                description: |-
+                  LabelRegexps is a list of regular expressions (RE2 syntax). A label
+                  whose key matches any of them is not copied into a preserved resource.
+                  Each expression must match the whole key, as if wrapped in ^(?:...)$.
+                items:
+                  maxLength: 1024
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
               labels:
                 description: |-
                   Labels is a list of label keys that are not copied into a preserved

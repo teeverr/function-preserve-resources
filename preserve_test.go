@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"testing"
 	"time"
 
@@ -396,6 +397,29 @@ func TestBuildPreservedResource(t *testing.T) {
 				"metadata": {"name": "cm", "labels": {"keep": "1"}, "annotations": {"example.com/keep": "1"}}
 			}`,
 		},
+		"DropsKeysMatchingRegexps": {
+			reason: "Keys matching a strip regexp are not copied. A regexp must match the whole key.",
+			o: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {
+					"name": "cm",
+					"labels": {"keep": "1", "team.example.com/a": "1", "team.example.com/b": "1"},
+					"annotations": {"example.com/a": "1", "example.com/b": "1", "other.example.com/a": "1", "keep": "1"}
+				}
+			}`,
+			strip: stripKeys{
+				annotations:       union(builtinStripAnnotations),
+				labels:            union(builtinStripLabels),
+				annotationRegexps: mustCompile(t, `example\.com/.*`),
+				labelRegexps:      mustCompile(t, `team\.example\.com/.*`),
+			},
+			want: `{
+				"apiVersion": "v1",
+				"kind": "ConfigMap",
+				"metadata": {"name": "cm", "labels": {"keep": "1"}, "annotations": {"other.example.com/a": "1", "keep": "1"}}
+			}`,
+		},
 		"NoEmptyMetadataMaps": {
 			reason: "Labels or annotations that end up empty are omitted, not written as {}.",
 			o: `{
@@ -680,4 +704,13 @@ func TestIntendedResources(t *testing.T) {
 			}
 		})
 	}
+}
+
+func mustCompile(t *testing.T, exprs ...string) []*regexp.Regexp {
+	t.Helper()
+	res, err := v1alpha1.CompileRegexps(exprs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }

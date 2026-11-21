@@ -346,6 +346,34 @@ func TestRunFunction(t *testing.T) {
 			},
 		},
 
+		"StripRegexps": {
+			reason: "Keys matching a step-input regexp are not copied.",
+			args: args{
+				req: &fnv1.RunFunctionRequest{
+					Input: resource.MustStructObject(&v1alpha1.PreserveResources{
+						Mode:  v1alpha1.ModeAll,
+						Strip: &v1alpha1.Strip{AnnotationRegexps: []string{`example\.com/.*`}},
+					}),
+					Observed: &fnv1.State{
+						Resources: map[string]*fnv1.Resource{"a": {Resource: instance("a", map[string]string{
+							"example.com/a":       "1",
+							"example.com/b":       "1",
+							"other.example.com/a": "1",
+						})}},
+					},
+					Desired: &fnv1.State{},
+				},
+			},
+			want: want{
+				rsp: &fnv1.RunFunctionResponse{
+					Meta: &fnv1.ResponseMeta{Ttl: durationpb.New(response.DefaultTTL)},
+					Desired: &fnv1.State{
+						Resources: map[string]*fnv1.Resource{"a": {Resource: instance("a", map[string]string{"other.example.com/a": "1"})}},
+					},
+				},
+			},
+		},
+
 		// ── Intended mode ───────────────────────────────────────────────────
 		"ModeIntendedPreservesOnlyIntended": {
 			reason: "Only intended resources are preserved, so a scale-down (3 -> 2) lets the third go.",

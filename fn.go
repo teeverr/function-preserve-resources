@@ -94,6 +94,13 @@ func (f *Function) RunFunction(_ context.Context, req *fnv1.RunFunctionRequest) 
 		annotations: union(builtinStripAnnotations, f.stripAnnotations, in.Strip.GetAnnotations()),
 		labels:      union(builtinStripLabels, f.stripLabels, in.Strip.GetLabels()),
 	}
+	// Validate already compiled them, so errors are not expected here.
+	if strip.annotationRegexps, err = v1alpha1.CompileRegexps(in.Strip.GetAnnotationRegexps()); err != nil {
+		return fatal(fatalInvalidInput, errors.Wrap(err, "invalid strip.annotationRegexps"))
+	}
+	if strip.labelRegexps, err = v1alpha1.CompileRegexps(in.Strip.GetLabelRegexps()); err != nil {
+		return fatal(fatalInvalidInput, errors.Wrap(err, "invalid strip.labelRegexps"))
+	}
 
 	f.log.Debug("Preserving resources", "mode", in.Mode, "observed", len(observed), "desired", len(desired))
 

@@ -126,6 +126,17 @@ input:
     labels: []
 ```
 
+To strip keys by pattern, use `annotationRegexps` and `labelRegexps`. They take [RE2](https://github.com/google/re2/wiki/Syntax)
+regular expressions, and each must match the whole key:
+
+```yaml
+  strip:
+    annotationRegexps:
+      - example\.com/.*        # every annotation with this prefix, but not other.example.com/...
+    labelRegexps:
+      - .*\.internal/.*
+```
+
 These lists only change what is copied into a preserved resource. They do not affect which resources are preserved.
 
 To strip keys in every composition that uses this function, set them on the function's deployment with a
@@ -162,7 +173,8 @@ spec:
 The built-in list, the global list and the step input's list are merged. Each can only add keys.
 
 `preserveresources.fn.crossplane.io/preserve` and `crossplane.io/external-name` are always copied. Listing either in
-`strip.annotations` fails the step, and listing either in the global list stops the function at startup.
+`strip.annotations`, or a regexp that matches either in `strip.annotationRegexps`, fails the step. Listing either in
+the global list stops the function at startup.
 
 ### Inverting the logic
 
@@ -241,6 +253,8 @@ from 3 to 2.
 | `strip`                           | object                             | —                                                        | Metadata keys not copied into preserved resources. Does not affect which resources are preserved. |
 | `strip.annotations`               | `[]string`                         | `[]`                                                     | Annotation keys not copied, in addition to the built-in and global lists. Must not contain `preserveresources.fn.crossplane.io/preserve` or `crossplane.io/external-name`. |
 | `strip.labels`                    | `[]string`                         | `[]`                                                     | Label keys not copied, in addition to the built-in and global lists. |
+| `strip.annotationRegexps`         | `[]string`                         | `[]`                                                     | RE2 regexps; annotation keys matching any of them, as a whole key, are not copied. Must not match `preserveresources.fn.crossplane.io/preserve` or `crossplane.io/external-name`. |
+| `strip.labelRegexps`              | `[]string`                         | `[]`                                                     | RE2 regexps; label keys matching any of them, as a whole key, are not copied. |
 | `intendedResources`               | object                             | —                                                        | Only allowed with `mode: Intended`; optional, all fields defaulted. |
 | `intendedResources.source`        | `Context`                          | `Context`                                                | Where the list of intended names comes from.                       |
 | `intendedResources.context`       | object                             | —                                                        | Options for `source: Context`. Forbidden for other sources.        |
@@ -321,7 +335,7 @@ Kept:
   ConfigMap or Secret, `rules` of a Role
 - `metadata.name`, `metadata.namespace`
 - `metadata.labels` and `metadata.annotations`, except keys on the strip lists: built-in, global (function flags) and
-  step input (`strip.labels`, `strip.annotations`)
+  step input (`strip.labels`, `strip.annotations`), and keys matching `strip.labelRegexps` or `strip.annotationRegexps`
 
 The built-in annotation strip list is `crossplane.io/external-create-pending`, `crossplane.io/external-create-succeeded`,
 `crossplane.io/external-create-failed` and `kubectl.kubernetes.io/last-applied-configuration`. There are no built-in
