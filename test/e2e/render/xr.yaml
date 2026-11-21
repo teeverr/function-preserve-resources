@@ -1,0 +1,8 @@
+apiVersion: test.example.org/v1alpha1
+kind: PreservingTest
+metadata:
+  name: demo
+  namespace: preserving-test
+spec:
+  resourceParameters:
+    numInstances: 3

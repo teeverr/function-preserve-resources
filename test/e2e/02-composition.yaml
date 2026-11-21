@@ -1,0 +1,216 @@
+---
+# Mimics a typical database composition (a cluster, and instances that need
+# the cluster Ready), with ConfigMaps instead of cloud resources, so it costs
+# nothing and reacts in seconds:
+#
+#   cluster          always rendered; Ready only while its ConfigMap has
+#                    data.ready == "true" (patch it to simulate an outage)
+#   instance-NN      rendered only while the cluster is Ready (gated)
+#   monitor          rendered only while the cluster is Ready, but excluded
+#                    from preserving, so it is deleted during an outage
+#
+# The preserve step uses mode Intended: setup-context publishes the names that
+# should exist for the current XR (cluster, monitor, instance-01..numInstances).
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: preservingtests.test.example.org
+spec:
+  compositeTypeRef:
+    apiVersion: test.example.org/v1alpha1
+    kind: PreservingTest
+  mode: Pipeline
+  pipeline:
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Step 1: Setup Context
+    # ══════════════════════════════════════════════════════════════════════════
+    - step: setup-context
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := getCompositeResource . }}
+            {{- $xrName := $xr.metadata.name }}
+            {{- $resParams := $xr.spec.resourceParameters }}
+            {{- $numInstances := dig "numInstances" 1 $resParams }}
+
+            {{/* Everything that should exist for the current XR. Instances
+                 above numInstances are retired and must not be preserved. */}}
+            {{- $intended := list "cluster" "monitor" }}
+            {{- range $i := until (int $numInstances) }}
+              {{- $intended = append $intended (printf "instance-%02d" (add $i 1)) }}
+            {{- end }}
+            ---
+            apiVersion: meta.gotemplating.fn.crossplane.io/v1alpha1
+            kind: Context
+            data:
+              xrName:                                 {{ $xrName }}
+              namespace:                              {{ $xr.metadata.namespace }}
+              numInstances:                           {{ $numInstances }}
+              resourceNames:
+                cluster:                              cluster
+                monitor:                              monitor
+                instanceBase:                         instance
+              metadataNames:
+                cluster:                              {{ $xrName }}-cluster
+                monitor:                              {{ $xrName }}-monitor
+                instanceBase:                         {{ $xrName }}-instance
+              preserveresources.fn.crossplane.io/intended-resources:
+                {{- $intended | toYaml | nindent 16 }}
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Step 2: Cluster (always rendered)
+    # ══════════════════════════════════════════════════════════════════════════
+    - step: cluster
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            ---
+            apiVersion: kubernetes.m.crossplane.io/v1alpha1
+            kind: Object
+            metadata:
+              name: {{ .context.metadataNames.cluster }}
+              namespace: {{ .context.namespace }}
+              annotations:
+                {{ setResourceNameAnnotation .context.resourceNames.cluster }}
+            spec:
+              watch: true
+              # No Update: a manual patch of the ConfigMap is not reverted, so
+              # it can simulate the cluster becoming unhealthy.
+              managementPolicies:
+                - Create
+                - Delete
+                - LateInitialize
+                - Observe
+              readiness:
+                policy: DeriveFromCelQuery
+                celQuery: "has(object.data) && has(object.data.ready) && object.data.ready == 'true'"
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: {{ .context.metadataNames.cluster }}
+                    namespace: {{ .context.namespace }}
+                  data:
+                    ready: "true"
+              providerConfigRef:
+                name: providerconfig-k8s
+                kind: ClusterProviderConfig
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Step 3: Monitor and cluster instances (gated: cluster must be Ready)
+    # ══════════════════════════════════════════════════════════════════════════
+    - step: cluster-instances
+      functionRef:
+        name: function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{/* Gate: Cluster must be Ready */}}
+            {{- $clusterReady := false }}
+            {{- $clusterObs := get .observed.resources .context.resourceNames.cluster }}
+            {{- if $clusterObs }}
+              {{- $clusterReady = eq (getResourceCondition "Ready" $clusterObs).Status "True" }}
+            {{- end }}
+
+            {{- if $clusterReady }}
+            ---
+            apiVersion: kubernetes.m.crossplane.io/v1alpha1
+            kind: Object
+            metadata:
+              name: {{ .context.metadataNames.monitor }}
+              namespace: {{ .context.namespace }}
+              annotations:
+                {{ setResourceNameAnnotation .context.resourceNames.monitor }}
+            spec:
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: {{ .context.metadataNames.monitor }}
+                    namespace: {{ .context.namespace }}
+                  data:
+                    role: monitor
+              providerConfigRef:
+                name: providerconfig-k8s
+                kind: ClusterProviderConfig
+
+            {{- range $i := until (int $.context.numInstances) }}
+            {{- $instanceNum := add $i 1 }}{{/* Start from 1, not 0 */}}
+            {{- $instanceResourceName := printf "%s-%02d" $.context.resourceNames.instanceBase $instanceNum }}
+            {{- $instanceMetadataName := printf "%s-%02d" $.context.metadataNames.instanceBase $instanceNum }}
+            ---
+            apiVersion: kubernetes.m.crossplane.io/v1alpha1
+            kind: Object
+            metadata:
+              name: {{ $instanceMetadataName }}
+              namespace: {{ $.context.namespace }}
+              labels:
+                example.com/tier: test                  # stripped by --strip-label
+                example.com/kept-label: "yes"           # kept
+                team.example.com/name: platform         # stripped by strip.labelRegexps
+              annotations:
+                example.com/owner: team-a               # stripped by --strip-annotation
+                example.com/step-only: "yes"            # stripped by the step input
+                example.com/kept: "yes"                 # kept
+                debug.example.com/trace: "on"           # stripped by strip.annotationRegexps
+                not-debug.example.com/trace: "on"       # kept: a regexp must match the whole key
+                {{ setResourceNameAnnotation $instanceResourceName }}
+            spec:
+              forProvider:
+                manifest:
+                  apiVersion: v1
+                  kind: ConfigMap
+                  metadata:
+                    name: {{ $instanceMetadataName }}
+                    namespace: {{ $.context.namespace }}
+                  data:
+                    promotionTier: {{ $i | quote }}
+              providerConfigRef:
+                name: providerconfig-k8s
+                kind: ClusterProviderConfig
+            {{- end }}
+            {{- end }}{{/* if clusterReady */}}
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Step 4: Preserve Resources
+    # ══════════════════════════════════════════════════════════════════════════
+    - step: preserve-resources
+      functionRef:
+        name: function-preserve-resources
+      input:
+        apiVersion: preserveresources.fn.crossplane.io/v1alpha1
+        kind: PreserveResources
+        mode: Intended
+        # Default source: context key preserveresources.fn.crossplane.io/intended-resources
+        excludeResources:
+          - monitor
+        strip:
+          annotations:
+            - example.com/step-only
+          annotationRegexps:
+            - debug\.example\.com/.*
+          labelRegexps:
+            - team\.example\.com/.*
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # Step 5: Auto Ready
+    # ══════════════════════════════════════════════════════════════════════════
+    - step: automatically-detect-ready-composed-resources
+      functionRef:
+        name: function-auto-ready

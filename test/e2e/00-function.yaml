@@ -1,0 +1,31 @@
+# Set spec.package to the package you built and pushed with `make xpkg push`.
+# Skip this file if the function is already installed with the same args.
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: function-preserve-resources
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        spec:
+          containers:
+            - name: package-runtime
+              args:
+                - --debug
+                - --strip-annotation=example.com/owner
+                - --strip-label=example.com/tier
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { cpu: 300m, memory: 128Mi }
+---
+apiVersion: pkg.crossplane.io/v1beta1
+kind: Function
+metadata:
+  name: function-preserve-resources
+spec:
+  package: registry.example.org/function-preserve-resources:v0.1.0-dev
+  runtimeConfigRef:
+    name: function-preserve-resources

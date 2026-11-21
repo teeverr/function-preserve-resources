@@ -1,0 +1,142 @@
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: demo-cluster
+  namespace: preserving-test
+  annotations:
+    crossplane.io/composition-resource-name: "cluster"
+spec:
+  providerConfigRef: {name: providerconfig-k8s, kind: ClusterProviderConfig}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: demo-cluster
+        namespace: preserving-test
+status:
+  conditions:
+  - type: Ready
+    status: "False"
+    reason: x
+    lastTransitionTime: "2026-11-19T00:00:00Z"
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: demo-monitor
+  namespace: preserving-test
+  annotations:
+    crossplane.io/composition-resource-name: "monitor"
+spec:
+  providerConfigRef: {name: providerconfig-k8s, kind: ClusterProviderConfig}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: demo-monitor
+        namespace: preserving-test
+status:
+  conditions:
+  - type: Ready
+    status: "True"
+    reason: x
+    lastTransitionTime: "2026-11-19T00:00:00Z"
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: demo-instance-01
+  namespace: preserving-test
+  labels:
+    example.com/tier: "test"
+    example.com/kept-label: "yes"
+    team.example.com/name: "platform"
+  annotations:
+    example.com/owner: "team-a"
+    example.com/step-only: "yes"
+    example.com/kept: "yes"
+    debug.example.com/trace: "on"
+    not-debug.example.com/trace: "on"
+    crossplane.io/composition-resource-name: "instance-01"
+spec:
+  providerConfigRef: {name: providerconfig-k8s, kind: ClusterProviderConfig}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: demo-instance-01
+        namespace: preserving-test
+status:
+  conditions:
+  - type: Ready
+    status: "True"
+    reason: x
+    lastTransitionTime: "2026-11-19T00:00:00Z"
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: demo-instance-02
+  namespace: preserving-test
+  labels:
+    example.com/tier: "test"
+    example.com/kept-label: "yes"
+    team.example.com/name: "platform"
+  annotations:
+    example.com/owner: "team-a"
+    example.com/step-only: "yes"
+    example.com/kept: "yes"
+    debug.example.com/trace: "on"
+    not-debug.example.com/trace: "on"
+    crossplane.io/composition-resource-name: "instance-02"
+spec:
+  providerConfigRef: {name: providerconfig-k8s, kind: ClusterProviderConfig}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: demo-instance-02
+        namespace: preserving-test
+status:
+  conditions:
+  - type: Ready
+    status: "True"
+    reason: x
+    lastTransitionTime: "2026-11-19T00:00:00Z"
+---
+apiVersion: kubernetes.m.crossplane.io/v1alpha1
+kind: Object
+metadata:
+  name: demo-instance-03
+  namespace: preserving-test
+  labels:
+    example.com/tier: "test"
+    example.com/kept-label: "yes"
+    team.example.com/name: "platform"
+  annotations:
+    example.com/owner: "team-a"
+    example.com/step-only: "yes"
+    example.com/kept: "yes"
+    debug.example.com/trace: "on"
+    not-debug.example.com/trace: "on"
+    crossplane.io/composition-resource-name: "instance-03"
+spec:
+  providerConfigRef: {name: providerconfig-k8s, kind: ClusterProviderConfig}
+  forProvider:
+    manifest:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: demo-instance-03
+        namespace: preserving-test
+status:
+  conditions:
+  - type: Ready
+    status: "True"
+    reason: x
+    lastTransitionTime: "2026-11-19T00:00:00Z"
