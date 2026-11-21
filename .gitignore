@@ -22,6 +22,9 @@ go.work.sum
 *.xpkg
 *.tar
 
+# Per-developer Makefile overrides
+local.mk
+
 # IDE
 .idea/
 .vscode/

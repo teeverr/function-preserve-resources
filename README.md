@@ -363,9 +363,12 @@ make run               # go run . --insecure --debug --address=:9443
 make render                      # render example/basic/ against the local process
 make render EXAMPLE=intended     # or example/annotated/, example/intended/
 
-make image             # build the runtime image
+make image             # build the runtime image (PLATFORM, DOCKER_BUILD_ARGS)
 make xpkg              # build the Crossplane package
+make push              # push it to XPKG:VERSION
 ```
+
+To override Makefile variables for your machine, such as a private registry or base image mirrors, put them in a gitignored `local.mk`.
 
 Each example has an `observed.yaml` with what Crossplane already created, and lists the expected outcome at the top:
 

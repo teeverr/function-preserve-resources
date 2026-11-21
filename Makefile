@@ -13,11 +13,19 @@ VERSION         ?= $(shell git describe --tags --always --dirty 2>/dev/null || e
 DEV_ADDRESS     ?= :9443
 EXAMPLE         ?= basic
 
+# Runtime image platform and extra docker build flags, e.g.
+# --build-arg GO_IMAGE=... --build-arg BASE_IMAGE=... to use registry mirrors.
+PLATFORM          ?= linux/amd64
+DOCKER_BUILD_ARGS ?=
+
+# Optional, gitignored, per-developer overrides of the variables above.
+-include local.mk
+
 .DEFAULT_GOAL := help
 
 ## help: print this help
 help:
-	@awk 'BEGIN {FS = ": *##? *"} /^[a-zA-Z0-9_.-]+: *##?/ {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk '/^## [a-zA-Z0-9_.-]+:/ {sub(/^## /, ""); i = index($$0, ":"); printf "  \033[36m%-22s\033[0m %s\n", substr($$0, 1, i - 1), substr($$0, i + 2)}' $(MAKEFILE_LIST)
 
 ## generate: regenerate deepcopy functions and the input CRD
 generate:
@@ -62,7 +70,7 @@ render:
 
 ## image: build the function runtime image
 image:
-	docker build . --tag=$(IMAGE) --build-arg GO_VERSION=$(GO_VERSION)
+	docker build . --platform=$(PLATFORM) --tag=$(IMAGE) --build-arg GO_VERSION=$(GO_VERSION) $(DOCKER_BUILD_ARGS)
 
 ## xpkg: build the Crossplane package, embedding the runtime image
 xpkg: image
