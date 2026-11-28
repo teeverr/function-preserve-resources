@@ -212,15 +212,14 @@ keeping state. A separate counter for fatal results is needed because they are s
 
 ### 10. A separate function
 
-Upstream requests to keep resources a step stopped rendering were closed as stale or not planned
-([crossplane/crossplane#4728](https://github.com/crossplane/crossplane/issues/4728),
-[#6084](https://github.com/crossplane/crossplane/issues/6084),
-[#6899](https://github.com/crossplane/crossplane/issues/6899),
-[#7146](https://github.com/crossplane/crossplane/issues/7146)). Alternatives:
+Crossplane garbage collects every composed resource missing from the desired state; core has no way to keep one that a
+step stopped rendering. The closest upstream request,
+[crossplane/crossplane#7146](https://github.com/crossplane/crossplane/issues/7146) (closed as not planned), asks to
+orphan such resources: release them, not keep managing them. Alternatives:
 
 - **function-sequencer:** removes successors from the desired state until a predecessor is ready, but keeps successors
-  that already exist. Enough when every template always renders. It doesn't help when a template can't render, e.g.
-  because it reads observed state that is gone, or when existing templates are already gated by readiness.
+  that already exist. Enough when every step always renders every resource. It doesn't help when a step can't render a resource, e.g.
+  because it reads observed state that is gone, or when existing steps already gate resources on readiness.
 - **function-deletion-protection and `Usage`:** block explicit deletes. Usages are only created for desired resources,
   so a resource omitted from the desired state is still garbage collected.
 - **`managementPolicies` / `deletionPolicy: Orphan`:** keep the external resource, but the managed resource is still

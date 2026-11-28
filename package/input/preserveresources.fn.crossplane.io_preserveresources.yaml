@@ -23,9 +23,10 @@ spec:
           PreserveResources tells this Function which observed composed resources to
           copy back into the desired state.
 
-          The Function is intended to run as the last step of a Composition pipeline,
-          immediately before function-auto-ready. Earlier steps frequently render a
-          resource only once its dependencies are ready; without this Function those
+          The Function is intended to run after the steps that render resources, and
+          before any step that decides readiness, e.g. function-auto-ready. Earlier
+          steps frequently render a resource only once its dependencies are ready;
+          without this Function those
           resources would disappear from the desired state on subsequent reconciles and
           Crossplane would delete them.
 
@@ -76,9 +77,9 @@ spec:
                 description: |-
                   Source of the list. Only Context is supported.
 
-                  "Context" reads a list of strings from the pipeline context. An earlier
-                  step, e.g. function-go-templating with a `kind: Context` output, is
-                  expected to write it. Configure it with the Context block.
+                  "Context" reads a list of strings from the pipeline context. Any earlier
+                  step that writes to the pipeline context can provide it. Configure it
+                  with the Context block.
                 enum:
                 - Context
                 type: string

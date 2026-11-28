@@ -1,7 +1,5 @@
 # function-preserve-resources
 
-[![CI](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml/badge.svg)](https://github.com/teeverr/function-preserve-resources/actions/workflows/ci.yml)
-
 This [composition function][functions] keeps composed resources that already exist when an earlier pipeline step
 stops rendering them, so that Crossplane doesn't delete them.
 
@@ -13,8 +11,6 @@ Features:
   scaling down.
 - Invalid configuration fails the step instead of deleting anything.
 - Prometheus metrics show what is preserved and why.
-
-> **Status: alpha.** The `v1alpha1` input may still change. Design decisions are recorded in [design.md](design.md).
 
 ## The problem
 
@@ -33,8 +29,8 @@ kind: Cluster
 If a dependency briefly stops reporting ready, the `if` goes false, the Cluster drops out of the desired state, and
 Crossplane deletes it.
 
-The usual workaround is a final templating step that copies observed resources back into desired: ~20 lines of Go
-template per composition, kept in sync by hand, and silently missing any resource someone forgot to list.
+The usual workaround is a final step that copies observed resources back into desired: repeated in every composition,
+kept in sync by hand, and silently missing any resource someone forgot to list.
 
 ## Quick start
 
@@ -49,7 +45,8 @@ spec:
   package: ghcr.io/teeverr/function-preserve-resources:v0.0.0
 ```
 
-Add it after every step that renders resources, and before `function-auto-ready`:
+Add it after every step that renders resources, and before any step that decides readiness from the desired
+resources (such as function-auto-ready):
 
 ```yaml
 - step: preserve-resources
@@ -93,7 +90,6 @@ later reconciles:
 ```yaml
 metadata:
   annotations:
-    gotemplating.fn.crossplane.io/composition-resource-name: transient-config
     preserveresources.fn.crossplane.io/preserve: "false"
 ```
 
@@ -199,7 +195,8 @@ from the desired state.
 composite resource, and only those are preserved. Everything else that is missing from the desired state is left for
 Crossplane to delete. The `preserve` annotation is ignored in this mode.
 
-Publish the list from an earlier step, for example with function-go-templating:
+Publish the list from an earlier step. Any function that can write to the pipeline context works; with
+function-go-templating, for example:
 
 ```yaml
 {{- $intended := list "cluster" }}
@@ -235,8 +232,8 @@ input:
       key: preserveresources.fn.crossplane.io/intended-resources  # default
 ```
 
-`intendedResources` follows the `source` + matching sub-block pattern (like function-go-templating's `source: Inline`
-+ `inline:`). Only the block that matches `source` may be set.
+`intendedResources` follows the `source` + matching sub-block pattern. Only the block that matches `source` may be
+set.
 
 If the context key is missing, the function fails instead of preserving nothing, so a typo cannot delete gated
 resources.
@@ -352,8 +349,8 @@ Readiness is left `Unspecified`, so it is decided like for any other desired res
 ## Related functions
 
 - [function-sequencer](https://github.com/crossplane-contrib/function-sequencer) gates creation on readiness and keeps
-  resources that already exist. It is enough when your templates always render; this function covers templates that
-  don't, e.g. because they read observed state that is gone during an outage.
+  resources that already exist. It is enough when your steps always render every resource; this function covers resources
+  that a step can't render, e.g. because it reads observed state that is gone during an outage.
 - [function-deletion-protection](https://github.com/crossplane-contrib/function-deletion-protection) and `Usage`
   resources block explicit deletes of resources that are still desired. They don't keep a resource that a step stopped
   rendering. Both combine with this function.
@@ -392,6 +389,7 @@ Each example has an `observed.yaml` with what Crossplane already created, and li
 | [`annotated`](example/annotated/)           | `Annotated` | Only the resource annotated `preserve: "true"` is preserved.        |
 | [`intended`](example/intended/)             | `Intended`  | Gated instances are preserved; an instance removed by scaling down is not. |
 
-`crossplane render` pulls the function-go-templating and function-auto-ready images.
+The examples render resources with function-go-templating and detect readiness with function-auto-ready; any other
+functions work the same way. `crossplane render` pulls their images.
 
 [functions]: https://docs.crossplane.io/latest/concepts/compositions/#use-composition-functions
